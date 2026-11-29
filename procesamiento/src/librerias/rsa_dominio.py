@@ -41,41 +41,142 @@ IDX_E_Z,IDX_MAGNITUD,IDX_UNIDAD_MAG,\
 IDX_FUENTE,IDX_EVENTO,IDX_LUGAR = 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
 
 
-def correccion(acelerograma, fondo_escala): 
-    # acelerograma: Trace de ObsPy (aceleración)
-    # fondo_escala: valor para normalizar las señales
-    # Devuelve: aceleración, velocidad y desplazamiento corregidos (como np.ndarray)
+def correccion(
+    acelerograma,
+    fondo_escala,
+    ventana_spline_s=2.5,
+    metodo='spline',
+    pre_evento_s=5.0,
+    f_corte_inf_hz=0.08,
+    f_corte_sup_hz=None,
+    orden_filtro=4,
+    porcentaje_taper=0.05,
+):
+    """
+    Corrige la línea base e integra un acelerograma (Trace de ObsPy) a
+    aceleración, velocidad y desplazamiento.
 
-    def integrar_por_trapecios(datos, dt):  
+    Modos soportados (`metodo`):
+    - `'spline'` (por defecto — reportes operativos diarios y de período):
+      Aplica `detrend("spline", order=5, dspline=round(ventana_spline_s * fs))`
+      en las tres etapas (aceleración, velocidad, desplazamiento), manteniendo
+      una ventana física constante (`2.5 s` -> ~0.4 Hz) invariante a la
+      frecuencia de muestreo (`fs`). Garantiza centrado en cero sin derivas.
+    - `'boore'` (reportes especiales de sismos específicos / períodos largos):
+      Aplica el protocolo estándar Boore & Bommer (2005) / PEER NGA:
+      1) Sustracción de media pre-evento (elimina DC real del sensor),
+      2) Ventana coseno (*cosine taper*) en extremos,
+      3) *Zero-padding* automático ($T_{pad} = 1.5 \\cdot n / f_c$),
+      4) Filtro Butterworth acausal (fase cero `sosfiltfilt`) pasa-altos o
+         pasa-banda,
+      5) Integración trapezoidal consistente ($a = dv/dt$, $v = dd/dt$) sin
+         volver a alterar la tendencia en velocidad ni desplazamiento.
+
+    Parámetros:
+        acelerograma (obspy.Trace): Traza de aceleración.
+        fondo_escala (float): Factor divisor para normalizar/escalar la señal.
+        ventana_spline_s (float): Separación temporal entre nodos del spline
+            en segundos (defecto `2.5` s -> 250 muestras a 100 Hz).
+        metodo (str): `'spline'` (defecto) o `'boore'`.
+        pre_evento_s (float): Duración inicial para estimar media DC en modo `'boore'`.
+        f_corte_inf_hz (float): Frecuencia de corte inferior (Hz) en modo `'boore'`.
+        f_corte_sup_hz (float | None): Frecuencia de corte superior opcional (Hz) en modo `'boore'`.
+        orden_filtro (int): Orden del filtro Butterworth en modo `'boore'` (defecto 4).
+        porcentaje_taper (float): Fracción de *cosine taper* en cada extremo (defecto 0.05).
+
+    Retorna:
+        tuple[np.ndarray, np.ndarray, np.ndarray]: (Acorreg_, Vcorreg_, Dcorreg_)
+    """
+    def integrar_por_trapecios(datos, dt):
         return np.cumsum((datos[:-1] + datos[1:]) * 0.5) * dt
 
-    # Aceleración corregida
+    def aplicar_detrend_spline(traza, dspline_muestras):
+        if traza.stats.npts > dspline_muestras and dspline_muestras >= 10:
+            traza.detrend("spline", order=5, dspline=dspline_muestras)
+        elif traza.stats.npts > 6:
+            traza.detrend("linear")
+        else:
+            traza.detrend("demean")
+
     trCanal_acc = copy.deepcopy(acelerograma)
-    trCanal_acc.detrend("spline", order=5, dspline=250)
-    dt = trCanal_acc.stats.delta
+    dt = float(trCanal_acc.stats.delta)
+    fs = (
+        float(trCanal_acc.stats.sampling_rate)
+        if getattr(trCanal_acc.stats, "sampling_rate", 0)
+        else (1.0 / dt if dt > 0 else 100.0)
+    )
+    escala = float(fondo_escala)
+    modo = str(metodo).strip().lower()
+
+    if modo == 'boore':
+        from scipy import signal as sp_signal
+
+        datos = np.asarray(trCanal_acc.data, dtype=np.float64)
+        n = datos.size
+        if n < 8:
+            datos_c = datos - (float(np.mean(datos)) if n else 0.0)
+            vel = np.insert(integrar_por_trapecios(datos_c, dt), 0, 0.0) if n > 1 else np.zeros_like(datos_c)
+            des = np.insert(integrar_por_trapecios(vel, dt), 0, 0.0) if n > 1 else np.zeros_like(datos_c)
+            return (datos_c / escala, vel / escala, des / escala)
+
+        # 1. Quitar componente continua real (media del tramo pre-evento)
+        n_pre = int(round(max(0.5, float(pre_evento_s)) * fs))
+        if 10 <= n_pre < n // 2:
+            media_dc = float(np.mean(datos[:n_pre]))
+        else:
+            media_dc = float(np.mean(datos))
+        a_sin_dc = datos - media_dc
+
+        # 2. Ventana coseno (Tukey) en los bordes
+        alpha = float(np.clip(2.0 * float(porcentaje_taper), 0.0, 0.5))
+        if alpha > 0:
+            a_taper = a_sin_dc * sp_signal.windows.tukey(n, alpha=alpha)
+        else:
+            a_taper = a_sin_dc
+
+        # 3. Zero-padding según Boore (2005): T_pad = 1.5 * n_orden / f_c
+        nyq = fs / 2.0
+        f_inf = float(np.clip(float(f_corte_inf_hz), 0.01, nyq * 0.8))
+        orden = max(1, int(orden_filtro))
+        n_pad = min(int(round(1.5 * orden / f_inf * fs)), max(n, int(round(30.0 * fs))))
+        a_pad = np.pad(a_taper, (n_pad, n_pad), mode='constant', constant_values=0.0)
+
+        # 4. Filtro Butterworth acausal (fase cero)
+        if f_corte_sup_hz is not None and float(f_corte_sup_hz) > f_inf and float(f_corte_sup_hz) < nyq:
+            sos = sp_signal.butter(orden, [f_inf / nyq, float(f_corte_sup_hz) / nyq], btype='bandpass', output='sos')
+        else:
+            sos = sp_signal.butter(orden, f_inf / nyq, btype='highpass', output='sos')
+
+        a_fil_pad = sp_signal.sosfiltfilt(sos, a_pad)
+        a_fil = a_fil_pad[n_pad:n_pad + n]
+
+        # 5. Integración consistente sin re-alterar velocidad ni desplazamiento
+        vel = np.insert(integrar_por_trapecios(a_fil, dt), 0, 0.0)
+        des = np.insert(integrar_por_trapecios(vel, dt), 0, 0.0)
+        return (a_fil / escala, vel / escala, des / escala)
+
+    # Modo por defecto: 'spline' (reportes operativos RSA)
+    dspline_muestras = max(10, int(round(float(ventana_spline_s) * fs)))
+    aplicar_detrend_spline(trCanal_acc, dspline_muestras)
 
     # Velocidad (integrando aceleración)
     datos_vel = integrar_por_trapecios(trCanal_acc.data, dt)
     datos_vel = np.insert(datos_vel, 0, 0.0)  # para conservar longitud
-    trCanal_vel = copy.deepcopy(trCanal_acc) #Truco para mantener la misma estrucutura de aceleración para la velocidad
+    trCanal_vel = copy.deepcopy(trCanal_acc)  # Mantiene la misma estructura de metadatos
     trCanal_vel.data = datos_vel
-    trCanal_vel.detrend("spline", order=5, dspline=250)
+    aplicar_detrend_spline(trCanal_vel, dspline_muestras)
 
     # Desplazamiento (integrando velocidad)
     datos_des = integrar_por_trapecios(trCanal_vel.data, dt)
     datos_des = np.insert(datos_des, 0, 0.0)
-    trCanal_des = copy.deepcopy(trCanal_acc) #Truco para mantener la misma estrucutura de aceleración para el desplazameinto
+    trCanal_des = copy.deepcopy(trCanal_acc)  # Mantiene la misma estructura de metadatos
     trCanal_des.data = datos_des
-    trCanal_des.detrend("spline", order=5, dspline=250)
+    aplicar_detrend_spline(trCanal_des, dspline_muestras)
 
-    # Normalización
-    Acel = trCanal_acc.data
-    Vel  = trCanal_vel.data
-    Des  = trCanal_des.data
-
-    Acorreg_ = np.array([n / fondo_escala for n in Acel])
-    Vcorreg_ = np.array([n / fondo_escala for n in Vel])
-    Dcorreg_ = np.array([n / fondo_escala for n in Des])
+    # Normalización vectorizada
+    Acorreg_ = np.asarray(trCanal_acc.data, dtype=np.float64) / escala
+    Vcorreg_ = np.asarray(trCanal_vel.data, dtype=np.float64) / escala
+    Dcorreg_ = np.asarray(trCanal_des.data, dtype=np.float64) / escala
 
     return (Acorreg_, Vcorreg_, Dcorreg_)
 

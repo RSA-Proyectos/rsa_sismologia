@@ -1,0 +1,404 @@
+                            Kinemetrics, Inc.
+
+                        Altus DOS Support Programs
+
+KW2ASC, KW2ASC32
+
+In the following examples use KW2ASC32 on machines with 386 or higher
+processors.  The KW2ASC32 program understands file names longer than 8
+characters.
+
+When the KW2ASC is entered at the DOS prompt without an argument, the
+following usage screen is displayed:
+
+Altus ASCII File Converter
+   K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 2.24  10 June 2010
+ Copyright (c) 1995..2010 Kinemetrics, Inc., Pasadena, CA
+
+Usage:  KW2ASC filename[.EVT] [-H]
+
+  Option:  -H Write formatted header, filename.HDR, to disk.
+
+  Output: Separate file, filename.###, for each channel.
+          Format: xx.xxxxxxxxx V, max +/- FullScale Volts
+
+          Short Header File, filename.SHD, with pertinent
+          information about the event file.
+
+
+When KW2ASC32 is entered, the following is displayed:
+
+Altus ASCII File Converter
+   K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 2.24  10 June 2010
+ Copyright (c) 1995..2010 Kinemetrics, Inc., Pasadena, CA
+
+Usage:  KW2ASC32 filename[.EVT] [-H]
+
+  Option:  -H Write formatted header, filename.HDR, to disk.
+
+  Output: Separate file, filename.###, for each channel.
+          Format: xx.xxxxxxxxx V, max +/- FullScale Volts
+
+          Short Header File, filename.SHD, with pertinent
+          information about the event file.
+
+---------
+
+KW2ASC converts binary .EVT files into separate seismic trace
+ASCII card image files in floating point format +/- 2.5 Volts or +/- 20.0V for
+Everest. The fullscale value is determined by using the channel
+parameter 'Fullscale'.  Option switch, -H, writes the formatted ASCII text
+file .HDR to disk. The source code is provided in the file KW2ASC.SRC.
+
+
+Example of Command line:
+
+   C:\KWSUP\KW2ASC>kw2asc\makalu\events\fk001 -h<cr>
+
+
+Examples of the output are:
+
+To screen:
+
+        KW2ASC: F:\MAKALU\EVENTS\FK001.EVT   03/10/2000 09:21
+        Makalu Header Version 1.40   Serial number: 123
+         Station ID:  Site:
+          Channels: 3 Sampling rate: 100
+           Pre-event:  3 seconds.   Post-event: 10 seconds.
+        Start time:  3/10/2000 (70) 9:21:06.000
+        Trigger time:  3/10/2000 (70) 9:21:09.400
+        Duration:  20.000 seconds, 200 frames, 2000 scans.
+        GPS Status byte decoded:
+           Currently checking for presence of GPS.
+        GPS updated the RTC 1 times since last reset.
+        Drift Rate at last two RTC updates to UTC: 157 & 0 msec.
+        Last GPS Update times were:
+          3/10/2000 (70) 07:49:20 & 1/1/1980 (1) 00:00:00.
+        Last GPS TurnOn times were:
+          3/10/2000 (70) 09:10:51 & 3/10/2000 (70) 08:47:23.
+        Last GPS Lock times were:
+           3/10/2000 (70) 09:17:50 & 3/10/2000 (70) 09:15:49.
+        Count of times GPS failed to lock
+            within gpsMaxTurnOnTime: 0
+        Main battery: 13.40V, charging, minimum alarm voltage: 12.0V
+
+
+        Writing formatted header, F:\EVEREST\EVENTS\FK001.HDR, to disk.
+
+        Channel Count <= 12, demultiplex data in one pass.
+        ..... .....  ..... .....  ..... .....  ..... .....  ..... .....
+        ..... .....  ..... .....  ..... .....  ..... .....  ..... .....
+        ..... .....  ..... .....  ..... .....  ..... .....  ..... .....
+        ..... .....  ..... .....  ..... .....  ..... .....  ..... .....
+
+        Files Created: F:\EVEREST\EVENTS\FK001.SHD,
+          F:\EVEREST\EVENTS\FK001.001
+          F:\EVEREST\EVENTS\FK001.002
+          F:\EVEREST\EVENTS\FK001.003
+
+        KW2ASC completed.
+
+
+Short header file, FK001.SHD
+
+        KW2ASC: F:\EVEREST\EVENTS\FK001.EVT   03/10/2000 09:21
+        Everest Header Version 1.40   Serial number: 123
+         Station ID:  Site:
+          Channels: 3 Sampling rate: 100
+           Pre-event:  3 seconds.   Post-event: 10 seconds.
+        Start time:  3/10/2000 (70) 9:21:06.000
+        Trigger time:  3/10/2000 (70) 9:21:09.400
+        Duration:  20.000 seconds, 200 frames, 2000 scans.
+           Currently checking for presence of GPS.
+        GPS updated the RTC 1 times since last reset.
+        Drift Rate at last two RTC updates to UTC: 157 & 0 msec.
+        Last GPS Update times were:
+          3/10/2000 (70) 07:49:20 & 1/1/1980 (1) 00:00:00.
+        Last GPS TurnOn times were:
+          3/10/2000 (70) 09:10:51 & 3/10/2000 (70) 08:47:23.
+        Last GPS Lock times were:
+           3/10/2000 (70) 09:17:50 & 3/10/2000 (70) 09:15:49.
+        Count of times GPS failed to lock
+            within gpsMaxTurnOnTime: 0
+        Main battery: 13.40V, charging, minimum alarm voltage: 12.0V
+
+
+        Writing formatted header, F:\EVEREST\EVENTS\FK001.HDR, to disk.
+
+        Files Created: F:\EVEREST\EVENTS\FK001.SHD,
+          F:\EVEREST\EVENTS\FK001.001
+          F:\EVEREST\EVENTS\FK001.002
+          F:\EVEREST\EVENTS\FK001.003
+
+
+Card Image data file, FK001.001   [ +/- FullScale Volts ]
+
+        11.990165710    (line 1)
+        11.989073753
+        11.988876343
+        11.987428665
+        11.988513947
+        11.990100861
+           :
+           :
+        11.988801956
+        11.987430573
+        11.988065720
+        11.987953186
+        11.987554550
+        11.989407539    (line 2000)
+
+
+Formatted header file B305-BA.HDR
+
+
+KW2ASC: E:\KWSUP\KW2ASC\DATA32\B305-BA.EVT   06/03/2010 13:53 
+Altus Header, Version. 1.40,  S/N 305
+ROCK  Stn: KMI  Site: 
+ 8  channel unit, 8 channel(s) selected:  1 2 3 4 5 6 7 8
+ Keyboard or External Trigger
+Comment: 
+UserCodes:   0  0  0  0
+
+Main battery: 13.40V, charging, minimum alarm voltage: 0.0V
+   24 bit A/D with group delay: 0 msec
+Temperature:  31.2 deg.C
+
+Restart Source(s):
+  None Known.
+
+System Error(s):
+  None Known.
+
+Block File Transfer Buffer: Dynamic 256 - 2048 bytes
+
+Altus Time Source: Internal GPS Receiver.
+Event Start Time: 6/3/2010 (154) 2:51:42.000
+Event Trigger Time: 6/3/2010 (154) 2:51:45.000
+
+Samples per second:  100
+Duration:  914.000 seconds, 9140 frames
+Pre-event:  3 seconds.
+Minimum runtime:  0 seconds.
+Post event:  10 seconds.
+Array Propagation Window:  0 seconds.
+Storage: Primary  A:, Secondary  A: 
+
+Digital Field Station OFF.
+
+Program versions:   sysBlk 0.00, bootBlk  0.00,
+                    appBlk 3.50,  dspBlk  0.00
+
+User input or GPS averaged:
+Instrument latitude: 34.150421 Degrees North
+Instrument longitude: -118.101173 Degrees East
+Instrument elevation: 157 Meters relative sea level.
+
+GPS latitude: 34.15 Degrees North
+GPS longitude: -118.10 Degrees East
+GPS altitude: 157 Meters relative sea level.
+
+Ch                    1               2               3
+  MaxPeak:       -0.0000072V      0.0003099V      0.0001025V
+   at seconds:       687.700          21.510         491.010
+  MinPeak:       -0.0000548V      0.0002646V      0.0000620V
+   at seconds:        22.210         344.480         223.510
+  Mean:          -0.0000310V      0.0002885V      0.0000811V
+  AcqOffset:      0.0000000V      0.0000000V      0.0000000V
+
+Ch                    4               5               6
+  MaxPeak:        0.0001192V      0.0001240V      0.0001311V
+   at seconds:       310.660         507.030         809.800
+  MinPeak:        0.0000739V      0.0000811V      0.0000834V
+   at seconds:       879.010         469.060         571.220
+  Mean:           0.0000954V      0.0001025V      0.0001073V
+  AcqOffset:      0.0000000V      0.0000000V      0.0000000V
+
+Ch                    7               8              
+  MaxPeak:        0.0002646V      0.0001264V    
+   at seconds:       629.880         134.400    
+  MinPeak:        0.0002265V      0.0000787V    
+   at seconds:       352.790         680.620    
+  Mean:           0.0002432V      0.0001025V     
+  AcqOffset:      0.0000000V      0.0000000V   
+
+Ch                    1                2                3
+  Chan ID:             C1,              C2,              C3,
+  Sensors:       EpiSensor (32)   EpiSensor (32)   EpiSensor (32) 
+                   s/n     0        s/n     0        s/n     0
+  MappedChannel:      1                2                3 
+  Inverted:           no               no               no 
+  Displace, N:       0000,            0000,            0000,
+  Displace, E:       0000,            0000,            0000,
+  Displace, U:       0000,            0000,            0000,
+  Alt,Azi(deg):      0,      0        0,      0        0,      0
+
+Ch                    4                5                6
+  Chan ID:             C4,              C5,              C6,
+  Sensors:       EpiSensor (32)   EpiSensor (32)   EpiSensor (32) 
+                   s/n     0        s/n     0        s/n     0
+  MappedChannel:      4                5                6 
+  Inverted:           no               no               no 
+  Displace, N:       0000,            0000,            0000,
+  Displace, E:       0000,            0000,            0000,
+  Displace, U:       0000,            0000,            0000,
+  Alt,Azi(deg):      0,      0        0,      0        0,      0
+
+Ch                    7                8               
+  Chan ID:             C7,              C8,            
+  Sensors:       EpiSensor (32)   EpiSensor (32) 
+                   s/n     0        s/n     0        
+  MappedChannel:      7                8             
+  Inverted:           no               no             
+  Displace, N:       0000,            0000,            
+  Displace, E:       0000,            0000,            
+  Displace, U:       0000,            0000,            
+  Alt,Azi(deg):      0,      0        0,      0   
+
+Ch                    1                2                3
+  Gain:               1                1                1
+  Fullscale        20.00V           20.00V           20.00V
+  Sensitivity:      1.2500V/g        1.2500V/g        1.2500V/g
+  Damping:          0.7000           0.7000           0.7000
+  NatFreq:         50.00Hz          50.00Hz          50.00Hz
+   EpiSensor only:
+   CalCoil:         0.0500           0.0500           0.0500
+   Sensor Gain:       1                1                1   
+   Range:             4g               4g               4g     
+   Sensed Range:      4g               4g               4g     
+
+
+Ch                    4                5                6
+  Gain:               1                1                1
+  Fullscale        20.00V           20.00V           20.00V
+  Sensitivity:      1.2500V/g        1.2500V/g        1.2500V/g
+  Damping:          0.7000           0.7000           0.7000
+  NatFreq:         50.00Hz          50.00Hz          50.00Hz
+   EpiSensor only:
+   CalCoil:         0.0500           0.0500           0.0500
+   Sensor Gain:       1                1                1   
+   Range:             4g               4g               4g     
+   Sensed Range:      4g               4g               4g     
+
+
+Ch                    7                8               
+  Gain:               1                1                
+  Fullscale        20.00V           20.00V           
+  Sensitivity:      1.2500V/g        1.2500V/g       
+  Damping:          0.7000           0.7000           
+  NatFreq:         50.00Hz          50.00Hz          
+   EpiSensor only:
+   CalCoil:         0.0500           0.0500           
+   Sensor Gain:       1                1             
+   Range:             4g               4g             
+   Sensed Range:      4g               4g             
+
+
+Ch                          1                2                3
+Trigger Filter:        Classic SM       Classic SM       Classic SM
+Trigger Type:           Threshold        Threshold        Threshold
+Threshold:
+ Trigger Threshold:      2.000%FS         2.000%FS         2.000%FS
+ Detrigger Threshold:    2.000%FS         2.000%FS         2.000%FS
+STA/LTA:
+ STA Length(sec):          ----             ----             ----
+ LTA Length(sec):          ----             ----             ----
+ Trigger Ratio:            ----             ----             ----
+ Detrigger % of Trigger    ----             ----             ----
+Alarm Trig Threshold:    2.000%FS         2.000%FS         2.000%FS
+               Votes:        1                1                1
+
+Ch                          4                5                6
+Trigger Filter:        Classic SM       Classic SM       Classic SM
+Trigger Type:           Threshold        Threshold        Threshold
+Threshold:
+ Trigger Threshold:      2.000%FS         2.000%FS         2.000%FS
+ Detrigger Threshold:    2.000%FS         2.000%FS         2.000%FS
+STA/LTA:
+ STA Length(sec):          ----             ----             ----
+ LTA Length(sec):          ----             ----             ----
+ Trigger Ratio:            ----             ----             ----
+ Detrigger % of Trigger    ----             ----             ----
+Alarm Trig Threshold:    2.000%FS         2.000%FS         2.000%FS
+               Votes:        1                1                1
+
+Ch                          7                8               
+Trigger Filter:        Classic SM       Classic SM       
+Trigger Type:           Threshold        Threshold        
+Threshold:
+ Trigger Threshold:      2.000%FS         2.000%FS       
+ Detrigger Threshold:    2.000%FS         2.000%FS       
+STA/LTA:
+ STA Length(sec):          ----             ----             
+ LTA Length(sec):          ----             ----             
+ Trigger Ratio:            ----             ----            
+ Detrigger % of Trigger    ----             ----            
+Alarm Trig Threshold:    2.000%FS         2.000%FS       
+               Votes:        1                1            
+
+Anti-alias Filter:  Non-causal
+External Trigger:  OFF,   Votes: 1
+Keyboard Trigger Votes: undefined
+Stream:   Votes to trigger: 1,   Votes to detrigger: 1
+
+GPS Free Field.
+GPS turn On interval:  0 minutes(s).
+GPS maximum On time:  0 minute(s)
+All times as set manually, or 0.00 hour(s) from UTC if from GPS
+Clock Source: Internal GPS
+GPS Status byte decoded:
+   GPS present.
+   GPS locked.
+   GPS power is ON.
+GPS state of health byte [same as Acutime SOH byte]:
+  Doing position fixes.
+GPS updated the RTC 1 times since last reset.
+Drift at last two RTC updates to UTC: 0 & 0 msec.
+Last GPS Update times were:
+  6/2/2010 (153) 23:22:03 & 6/2/2010 (153) 23:22:03.
+Last GPS TurnOn times were:
+  6/2/2010 (153) 23:12:16 & 6/2/2010 (153) 23:12:16.
+Last GPS Lock times were:
+   6/3/2010 (154) 03:06:58 & 6/3/2010 (154) 03:06:53.
+Count of times GPS failed to lock
+    within gpsMaxTurnOnTime: 0
+
+
+Modem strings [ NULL TERMINATED ] from event header...
+ Initialization: 
+ Dialing Prefix: 
+ Dialing Suffix: 
+ Hangup command: 
+ Callout message: 
+ Callout Acknowledge message: 
+Cellular Phone Parameters:
+  Power control(CPPC) OFF, Duration 0 minutes.
+  Warmup or timed recording length: 0 seconds
+  Cell Trigger timed recordings are disabled.
+    Duration: Power control ON duration(minutes) + warmup(seconds).
+  Call-In Window Times or timed event start times: 
+   00:00   00:00   00:00   00:00   00:00
+  CheckinTime(callout): 0:0, skip 0 days
+ Phone Numbers: 
+   1:    2: 
+Automatic answer/callout OFF.
+ Wait for connection 0 seconds.
+ Pause random delay, 5-30 seconds, between calls.
+ Extend pause between calls 0 minutes
+ Call complete based on MODEM ACK setting (0).
+ Max dial attempts: 0.
+
+Serial Data Stream Parameters:
+ Mode:   One 
+ Data Format:   Compressed
+ Disk Buffer Size (16K blocks): 0 
+ Transmission Sample Rate:  OFF 
+ Samples per Block: 0 
+ Channel(s) transmitted: 
+
+End Altus ROCK Header S/N 305, E:\KWSUP\KW2ASC\DATA32\B305-BA.EVT
+
+
+

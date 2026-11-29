@@ -1,0 +1,4 @@
+	Latitud	Gravedad m/s²
+Ecuador	0	9.7805
+Cuenca	2.8975	9.782158014
+Polos	90	9.832

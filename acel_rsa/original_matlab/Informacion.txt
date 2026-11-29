@@ -1,0 +1,21 @@
+NOTA:
+Canal 001 componente longitudinal (Long)
+Canal 002 componente Vertical  (Vert)
+Canal 003 componente Transversal  (Tran)
+MPS: muestras por segundo: 200 (Variación del tiempo 0.005seg)
+
+Archivos 2016-04162358-CHAB-Long.pdf
+         2016-04162358-CHAB-Vert.pdf
+         2016-04162358-CHAB-Long.pdf: Reporte de acelerograma procesado de cada canal
+
+Archivos 2016-04162358-CHAB-Long-Acel.txt
+         2016-04162358-CHAB-Vert-Acel.txt
+         2016-04162358-CHAB-Long-Acel.txt: con aceleraciones de cada componente (Datos corregidos y con filtro)
+
+Archivo  .EVT: archivo formato de kinemetrics, contiene toda la información del evento registrado en el equipo ETNA 
+Archivos .00#: 001, 002 y 003, datos en voltios de cada componente. -Archivos generados al correr [KW2ASC32.exe cccc.EVT -H]
+Archivos .#g#: 1g1, 2g2 y 3g3, datos de aceleración en gales (cm/seg2), de cada componente. -Archivos generados al correr [KW2CNTS32.exe cccc.EVT -N -C1 -# -G]
+Archivo  .HDR: Cabecera larga, parámetros del equipo y cada canal, tiempos y calibración. -Archivo generado al correr [KW2ASC32.exe cccc.EVT -H]
+Archivo  .SHD: Cebecera corta, Información del equipo, evento y tiempos de registro -Archivo generado al correr KW2CNTS32.exe
+Archivo  .SHG: Cabecera corta, Información del equipo, evento y tiempos de registro -Archivo generado al correr KW2ASC32.exe
+ 

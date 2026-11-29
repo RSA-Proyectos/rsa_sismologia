@@ -1,0 +1,35 @@
+%%Código para obtener fecha actual.
+   %fechaahora=datestr(now)    %formato: 03-Jun-2014 17:09:36
+   %vanio=fechaahora(8:11);
+   %vmes=fechaahora(4:6);
+   %vdia=fechaahora(1:2);
+   %vhoras=fechaahora(13:14);
+   %vminutos=fechaahora(16:17);
+   %switch (vmes)
+   %    case 'ene'
+   %       vmes2d='01';
+   %    case 'feb'
+   %       vmes2d='02';
+   %    case 'mar'
+   %       vmes2d='03';
+   %    case 'abr'
+   %       vmes2d='04';
+   %    case 'may'
+   %       vmes2d='05';
+   %    case 'jun'
+   %       vmes2d='06';
+   %    case 'jul'
+   %       vmes2d='07';
+   %    case 'ago'
+   %       vmes2d='08';
+   %    case 'sep'
+   %       vmes2d='09';
+   %    case 'oct'
+   %       vmes2d='10';
+   %    case 'nov'
+   %       vmes2d='11';
+   %    case 'dic'
+   %       vmes2d='12';
+   %    otherwise
+   %       disp(['mes mal ingresado', fechaahora]) 
+   %end

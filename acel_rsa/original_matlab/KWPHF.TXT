@@ -1,0 +1,181 @@
+                            Kinemetrics, Inc.
+
+                        Altus DOS Support Programs
+
+KWPHF
+
+Type KWPHF to display the usage screen:
+Altus Print Formatted Header Utility
+   K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 1.53  9 June 2010
+ Copyright (c) 1996..2010 Kinemetrics, Inc., Pasadena, CA
+
+Usage:  KWPHF filename[.EVT] [-L]
+
+  Output: Write formatted header, filename.HDR, to disk.
+
+  Option:  -L Print header to HPLaser4 printer or higher.
+              Printer expected on LPT1.
+              HPLaser to be setup for PCL commands.
+
+or type KWPHF32, for use with .EVT files with long filenames:
+Altus Print Formatted Header Utility
+   K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 1.53  9 June 2010
+ Copyright (c) 1996..2010 Kinemetrics, Inc., Pasadena, CA
+
+Usage:  KWPHF32 filename[.EVT] [-L]
+
+  Output: Write formatted header, filename.HDR, to disk.
+
+  Option:  -L Print header to HPLaser4 printer or higher.
+              Printer expected on LPT1.
+              HPLaser to be setup for PCL commands.
+
+---------------------------------------------------------
+The KWPHF Print Formatted Header program reads the binary header of a .EVT
+file then writes a formatted .HDR ASCII file.  Default is to write the
+formatted ASCII text to the PC's hard disk.  The -L switch sends it to a HP
+Laser4 printer with PCL commands.  See the structures K2_HEADER and MW_HEADER
+defined in KWHDRS.H, part of KW2ASC.SRC.  EPSON dot-matrix printers are no
+longer supported.
+
+An example of a formatted header file for a NewEtna is BH002.HDR:
+
+KWPHF: E:\KWSUP\KWPHF\DATA16\BH002.EVT   05/06/2003 07:47 
+Altus Header, Version. 1.30,  S/N 101
+Etna  Stn:   Site:    Functional Test
+ 12  channel unit, 3 channel(s) selected:  1 2 3
+ Keyboard or External Trigger
+Comment: DEFAULT PARAMETERS FAC+EEP/v2.99
+UserCodes:   0  0  0  0
+
+Main battery: 13.30V, charging, minimum alarm voltage: 12.0V
+   24 bit A/D with group delay: 0 msec
+Temperature:  23.2 deg.C
+
+Restart Source(s):
+  None Known.
+
+System Error(s):
+  None Known.
+
+Block File Transfer Buffer: Dynamic 256 - 2048 bytes
+
+Altus Time Source: Keyboard.
+Event Start Time: 5/6/2003 (126) 7:47:23.000
+Event Trigger Time: 5/6/2003 (126) 7:47:26.900
+
+Samples per second:  200
+Duration:  22.000 seconds, 220 frames
+Pre-event:  3 seconds.
+Minimum runtime:  0 seconds.
+Post event:  10 seconds.
+Array Propagation Window:  0 seconds.
+Storage: Primary  A:, Secondary  A: 
+
+Digital Field Station OFF.
+
+Program versions:   sysBlk 0.00, bootBlk  1.12,
+                    appBlk 2.99,  dspBlk  1.01
+
+User input or GPS averaged:
+Instrument latitude: 0.000000 Degrees North
+Instrument longitude: 0.000000 Degrees East
+Instrument elevation: 0 Meters relative sea level.
+
+GPS latitude:  0.00 Degrees North
+GPS longitude:  0.00 Degrees East
+GPS altitude: 0 Meters relative sea level.
+
+Ch                    1               2               3
+  MaxPeak:        0.0955021V      0.0504118V      0.0780976V
+   at seconds:         6.895           6.895           6.895
+  MinPeak:       -0.0905126V     -0.1336700V     -0.1086164V
+   at seconds:        10.895          10.895          10.895
+  Mean:           0.0083834V     -0.0474459V     -0.0111479V
+  AcqOffset:      0.0000000V      0.0000000V      0.0000000V
+
+Ch                    1                2                3
+  Chan ID:           ----,            ----,            ----,
+  Sensors:       EpiSensor (32)   EpiSensor (32)   EpiSensor (32) 
+                   s/n     0        s/n     0        s/n     0
+  MappedChannel:      1                2                3 
+  Inverted:           no               no               no 
+  Displace, N:       0000,            0000,            0000,
+  Displace, E:       0000,            0000,            0000,
+  Displace, U:       0000,            0000,            0000,
+  Alt,Azi(deg):      0,      0        0,      0        0,      0
+
+Ch                    1                2                3
+  Gain:               1                1                1
+  Fullscale         2.50V            2.50V            2.50V
+  Sensitivity:      1.2500V/g        1.2500V/g        1.2500V/g
+  Damping:          0.0000           0.0000           0.0000
+  NatFreq:          0.00Hz           0.00Hz           0.00Hz
+   EpiSensor only:
+   CalCoil:         0.0500           0.0500           0.0500
+   Sensor Gain:       1                1                1   
+   Range:             2g               2g               2g     
+   Sensed Range:      2g               2g               2g     
+
+
+Ch                          1                2                3
+Trigger Threshold:       2.000%FS         2.000%FS         2.000%FS
+Detrigger Threshold:     2.000%FS         2.000%FS         2.000%FS
+Alarm Trig Threshold:    2.000%FS         2.000%FS         2.000%FS
+               Votes:        1                1                1
+
+External Trigger:  OFF,   Votes: 1
+Keyboard Trigger Votes: 1
+Stream:   Votes to trigger: 1,   Votes to detrigger: 1
+
+GPS Free Field.
+GPS turn On interval:  0 minutes(s).
+GPS maximum On time:  30 minute(s)
+All times as set manually, or -7.00 hour(s) from UTC if from GPS
+Clock Source: Keyboard.
+GPS Status byte decoded:
+   GPS not present.
+   GPS not locked.
+   GPS power is ON.
+GPS state of health byte [same as Acutime SOH byte]:
+  Don't have GPS time yet.
+GPS updated the RTC 0 times since last reset.
+Drift at last two RTC updates to UTC: 0 & 0 msec.
+Last GPS Update times were:
+  1/1/1980 (1) 00:00:00 & 1/1/1980 (1) 00:00:00.
+Last GPS TurnOn times were:
+  5/6/2003 (126) 07:34:40 & 1/1/1980 (1) 00:05:22.
+Last GPS Lock times were:
+   1/1/1980 (1) 00:00:00 & 1/1/1980 (1) 00:00:00.
+Count of times GPS failed to lock
+    within gpsMaxTurnOnTime: 1
+
+
+Modem strings [ NULL TERMINATED ] from event header...
+ Initialization: AT&FE0&C1S0=1S25=10&W
+ Dialing Prefix: ATDT
+ Dialing Suffix: 
+ Hangup command: ATH0
+ Callout message: 
+ Callout Acknowledge message: 
+Cellular Phone Parameters:
+  Power control(CPPC) OFF, Duration 0 minutes.
+  Warmup or timed recording length: 0 seconds
+  Cell Trigger timed recordings are disabled.
+    Duration: Power control ON duration(minutes) + warmup(seconds).
+  Call-In Window Times or timed event start times: 
+   OFF    OFF    OFF    OFF    OFF 
+  CheckinTime(callout): 23:59, skip 15 days
+ Phone Numbers: 
+   1:    2: 
+Automatic answer ON.
+ Wait for connection 200 seconds.
+ Pause 10 seconds between calls.
+ Extend pause between calls 0 minutes
+ Call complete based on MODEM ACK setting (0).
+ Max dial attempts: 255.
+
+End Altus Etna Header S/N 101, E:\KWSUP\KWPHF\DATA16\BH002.EVT
+

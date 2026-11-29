@@ -1,0 +1,185 @@
+
+KW2CNTS KW2CNTS32  version 1.83   6 August 2009
+
+Type 'kw2cnts' and this help screen will display
+
+Altus Counts/Column File Converter 
+    K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 1.83  4 Aug 2009
+ Copyright (c) 1996..2009 Kinemetrics, Inc., Pasadena, CA
+Usage:  KW2CNTS filename[.EVT] [-N][-C#][-# # ...][-V|G|H][-M|P]
+Option: -N  No scan numbers in output file(s)
+        -C# Number of data columns (default = 1, max = 6)
+        -#  Output specified channel(s) only
+        -V  Output in +/- 2.5(5.0, 20.0) Volts, %13.9f
+             file extensions: #-# contiguous & #f# not contiguous
+        -G  Output in gals, %11.5f  #g# contig., #G# not
+        -H  Output in hhhhhhhh hexadecimal, %8lx  #h#, #H# not
+        -O  Add Acqoffset back into data before mean calculation: 
+             1 column, .#oc counts, .#oh hex, .#ov volts, .#og gals
+        -M  Calculate & subtract mean from data.
+             one column only, file ext: #mr (#mg if gals)
+        -P  Calculate & subtract mean from data, uses pre-event only.
+             one column only, file ext: #pr (#pg if gals)
+Output: Channel(s) File, filename.#_# or filename.#x#
+        Format: scan#   +/-8,388,608  [+/-8,388,608  ...] 
+        File Extension: #_#, begin_end channel #,
+           channels: #_# contiguous, #x# not contiguous
+           for channels 1..9,a(10)..i(18)
+            b11, c12, d13, e14, f15, g16, h17
+        Short Header/Info File, filename.SHC counts, .SHF volts,
+        .SHH hex, .SHA gals
+
+Type 'kw2cnts32' and this help screen will display
+
+Altus Counts/Column File Converter 
+    K2, Mt. Whitney, Etna, Makalu, ROCK, QDR
+ Version 1.83  4 Aug 2009
+ Copyright (c) 1996..2009 Kinemetrics, Inc., Pasadena, CA
+Usage:  KW2CNTS32 filename[.EVT] [-N][-C#][-# # ...][-V|G|H][-M|P]
+Option: -N  No scan numbers in output file(s)
+        -C# Number of data columns (default = 1, max = 6)
+        -#  Output specified channel(s) only
+        -V  Output in +/- 2.5(5.0, 20.0) Volts, %13.9f
+             file extensions: #-# contiguous & #f# not contiguous
+        -G  Output in gals, %11.5f  #g# contig., #G# not
+        -H  Output in hhhhhhhh hexadecimal, %8lx  #h#, #H# not
+        -O  Add Acqoffset back into data before mean calculation: 
+             1 column, .#oc counts, .#oh hex, .#ov volts, .#og gals
+        -M  Calculate & subtract mean from data.
+             one column only, file ext: #mr (#mg if gals)
+        -P  Calculate & subtract mean from data, uses pre-event only.
+             one column only, file ext: #pr (#pg if gals)
+Output: Channel(s) File, filename.#_# or filename.#x#
+        Format: scan#   +/-8,388,608  [+/-8,388,608  ...] 
+        File Extension: #_#, begin_end channel #,
+           channels: #_# contiguous, #x# not contiguous
+           for channels 1..9,a(10)..i(18)
+            b11, c12, d13, e14, f15, g16, h17
+        Short Header/Info File, filename.SHC counts, .SHF volts,
+        .SHH hex, .SHA gals
+
+In the following examples use KW2CNTS32 on machines with 386 or higher
+processors.  The KW2CNTS32 program understands file names longer than 8
+characters.
+
+KW2CNTS converts the .EVT file to raw ASCII counts, +/- 8,388,608.  Several
+switches are available to change the way the output data files are written.
+
+   The default is to write a scan number in the first column of the output
+   file. Use '-N' to NOT write the scan numbers in the file.
+
+   The default is to write only one data channel per file.  This can be
+   changed to write up to 6 channels per file. Use '-C#' to specify more than
+   one column.
+
+   The default is to write out all data channels to files.  To selectively
+   write only some channels, use '-#' for each channel requested.
+
+   The default is to write the data as +/- 8388608 counts.
+   To write the output as:
+        Volts in %13.9f format, use '-V'
+        gals  in %11.5f format, use '-G'
+        HEX   in $007fffff/$ff800000 format, use '-H'
+
+The naming convention for the various output files will, we hope, help to keep
+the various types of output files separate.  The channel numbers for the
+output file names extend as single characters beyond 1..9 as:
+
+   a(10), b(11), c(12), d(13), e(14), f(15), g(16), h(17), and i(18).
+
+
+  Output files that contain COUNTS will use, when the channels are contiguous:
+
+       .#_#
+         \ \_ number of last channel in file
+          \
+           \_ number of first channel in file
+
+  When COUNTS and the channels are NOT contiguous:
+
+       .#x#
+         \ \_ number of last channel in file
+          \
+           \_ number of first channel in file
+
+       A .SHC, short header file, will document which channels are in the
+               file(s).
+
+
+  Output files that contain VOLTS will use, when the channels are contiguous:
+
+       .#-#
+         \ \_ number of last channel in file
+          \
+           \_ number of first channel in file
+
+  When COUNTS and the channels are NOT contiguous:
+
+       .#f#
+         \ \_ number of last channel in file
+          \
+           \_ number of first channel in file
+
+       A .SHF, short header file, will document which channels are in the
+               file(s).
+
+
+
+An example of an event file converted to counts, with scan numbers and only 4
+of the six channels:
+
+
+   C:\KWSUP\DATA>kw2cnts gx175 -c4 -1 -2 -3 -5<cr>
+
+Examples of the output:
+
+Short Header File, GX175.SHC
+
+        KW2CNTS: C:\KWSUP\MANUAL\GX175.EVT   09/09/1996 08:01
+        Mt. Whitney Header Version 1.20 Serial number: 101
+        Station ID: ,  Site:
+          Channels: 6  Sampling rate: 200
+        Pre-event:  3 seconds.   Post-event: 1 seconds.
+        Start time:  9/9/1996 (253) 8:01:20.000
+        Trigger time:  9/9/1996 (253) 8:01:23.300
+        Duration:  13.000 seconds, 130 frames, 2600 scans.
+         Functional Test
+           Currently checking for presence of GPS.
+        GPS updated the RTC 0 times since last reset.
+        Drift Rate at last two RTC updates to UTC: 0 & 0 msec.
+        Last GPS Update times were:
+          1/1/1980 (1) 00:00:00 & 1/1/1980 (1) 00:00:00.
+        Last GPS TurnOn times were:
+          9/6/1996 (250) 12:52:09 & 1/1/1980 (1) 00:00:00.
+        Last GPS Lock times were:
+           1/1/1980 (1) 00:00:00 & 1/1/1980 (1) 00:00:00.
+        Count of times GPS failed to lock
+            within gpsMaxTurnOnTime: 0
+        Main battery: 13.40V, Not Charging, minimum alarm voltage: 12.0V
+
+
+        Files Created: C:\KWSUP\MANUAL\GX175.SHC,  Sep 16,1996
+         Data in +/- 8,388,608 counts
+
+          C:\KWSUP\MANUAL\GX175.1x5, channel(s):  1 2 3 5
+
+Data file, GX175.1x5
+
+
+               1     42704   -101082     -7172   1229496
+               2     42484   -100840     -7404   1707450
+               3     42812   -100742     -7366   2143238
+               4     42880   -100980     -7312   2525886
+               5     42598   -100966     -7532   2844858
+
+               :
+               scans 5..2595
+               :
+
+            2596     42714   -101386     -6988  -1314074
+            2597     42912   -101602     -6976   -809158
+            2598     42722   -101386     -7194   -284018
+            2599     42788   -101200     -7152    247946
+            2600     43044   -100866     -7232    773458
+
