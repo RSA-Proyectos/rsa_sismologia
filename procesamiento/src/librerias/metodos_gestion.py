@@ -270,11 +270,16 @@ def obtener_directorios(ruta_archivo: str) -> dict:
                     raise ValueError(f"No reconozco la marca de tiempo en: {ruta_archivo}")
 
     # ----------- hallar “DIA” y el posible directorio-año --------------- #
+    # Se toma el último componente "DIA" raíz (soportando bases anidadas como
+    # C:\DIA\HIDROPAUTE\DIA\...), excluyendo la subcarpeta interna ".../AAAA_MM_DD/dia/".
     partes = ruta_original.parts
-    try:
-        idx_dia = next(i for i, p in enumerate(partes) if p.upper() == "DIA")
-    except StopIteration:
-        idx_dia = None  # por si acaso la ruta no contiene “DIA”
+    idx_dia = None
+    for i, p in enumerate(partes):
+        if p.upper() == "DIA":
+            anterior = partes[i - 1].replace("_", "") if i > 0 else ""
+            if len(anterior) == 8 and anterior.isdigit():
+                continue
+            idx_dia = i
 
     candidato_anio = (
         partes[idx_dia + 1]                 # carpeta justo después de “DIA”

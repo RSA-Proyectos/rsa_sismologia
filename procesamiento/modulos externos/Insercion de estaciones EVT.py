@@ -7,12 +7,8 @@ from pathlib import Path
 from collections import deque
 from datetime import datetime, timedelta
 
-ruta_librerias = os.path.dirname(__file__)
-from rsa_io import lectura_archivo, escritura_archivo, extraer_hasta_directorio
-
-ruta_proyecto = extraer_hasta_directorio(ruta_librerias, 'procesamiento')
-if not ruta_proyecto:
-    raise RuntimeError('No se encontro la raiz del proyecto rsa_sismologia')
+ruta_actual = os.path.dirname(os.path.abspath(__file__))
+ruta_proyecto = os.path.abspath(os.path.join(ruta_actual, '..'))
 ruta_librerias = os.path.abspath(os.path.join(ruta_proyecto, 'src', 'librerias'))
 ruta_datos = os.path.abspath(os.path.join(ruta_proyecto, 'datos'))
 
@@ -21,6 +17,8 @@ if ruta_librerias not in sys.path:
     sys.path.insert(0, ruta_librerias)
 if ruta_datos not in sys.path:
     sys.path.insert(0, ruta_datos)
+
+from rsa_io import lectura_archivo, escritura_archivo, extraer_hasta_directorio
 
 # Programa para insertar registros fuera de tiempo (disparos EVT de Kinemetrics ETNA u otros digitalizadores)
 # Estructura de informacion: ..\AAAA\ESTA\Datos evt

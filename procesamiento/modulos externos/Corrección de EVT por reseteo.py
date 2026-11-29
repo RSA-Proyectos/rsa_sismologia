@@ -21,12 +21,8 @@ from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from datetime import datetime, timedelta
 
-ruta_librerias = os.path.dirname(__file__)
-from rsa_io import lectura_archivo, escritura_archivo, extraer_hasta_directorio
-
-ruta_proyecto = extraer_hasta_directorio(ruta_librerias, 'procesamiento')
-if not ruta_proyecto:
-    raise RuntimeError('No se encontro la raiz del proyecto rsa_sismologia')
+ruta_actual = os.path.dirname(os.path.abspath(__file__))
+ruta_proyecto = os.path.abspath(os.path.join(ruta_actual, '..'))
 ruta_librerias = os.path.abspath(os.path.join(ruta_proyecto, 'src', 'librerias'))
 ruta_datos = os.path.abspath(os.path.join(ruta_proyecto, 'datos'))
 
@@ -35,6 +31,7 @@ if ruta_librerias not in sys.path:
 if ruta_datos not in sys.path:
     sys.path.insert(0, ruta_datos)
 
+from rsa_io import lectura_archivo, escritura_archivo, extraer_hasta_directorio
 from metodos_rsa import obtener_directorios, parametros_estaciones
 
 

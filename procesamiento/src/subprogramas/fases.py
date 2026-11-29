@@ -48,6 +48,92 @@ from rsa_procesamiento import archivos_fast, verificar_coincidencias, lectura_rs
 from rsa_fasthypo import DialogoLocalizarFastHypo, EventoP, FaseEstacionP
 
 
+def _colores_residual_fasthypo(residual: float):
+    """
+    Retorna (color_linea, color_fondo, color_texto) usando los mismos umbrales
+    de residuales que la tabla de FASTHYPO:
+      - |res| <= 0.30 s : verde
+      - |res| <= 0.80 s : ámbar
+      - |res| >  0.80 s : rojo
+    """
+    val_abs = abs(float(residual))
+    if val_abs <= 0.30:
+        return ("#16a34a", "#dcfce7", "#166534")
+    if val_abs <= 0.80:
+        return ("#d97706", "#fef3c7", "#92400e")
+    return ("#dc2626", "#fee2e2", "#991b1b")
+
+
+def _dibujar_guias_fasthypo(ax, guia_est: dict, t_min: float, t_max: float, compacto: bool = True):
+    """
+    Dibuja sobre el eje de la señal las marcas teóricas P* y S* calculadas por
+    FASTHYPO (relativas al inicio de la traza mostrada), coloreadas según su
+    residual (verde / ámbar / rojo) para facilitar el ajuste de las fases.
+    """
+    if not isinstance(guia_est, dict) or ax is None:
+        return
+
+    tam_fuente = 7.0 if compacto else 8.5
+    p_calc = guia_est.get('p_calc')
+    p_res = guia_est.get('p_res')
+    if p_calc is not None and p_res is not None and (t_min <= p_calc <= t_max):
+        col_lin, col_bg, col_txt = _colores_residual_fasthypo(p_res)
+        ax.axvline(p_calc, color=col_lin, linestyle=':', linewidth=1.6, alpha=0.95, zorder=5)
+        etiq_p = f" P-Res {p_res:+.2f}s ({p_calc:.2f}s)" if compacto else f" P-Res: {p_res:+.2f}s (P* {p_calc:.2f}s)"
+        ax.text(
+            p_calc,
+            0.96,
+            etiq_p,
+            transform=ax.get_xaxis_transform(),
+            va='top',
+            ha='left',
+            fontsize=tam_fuente,
+            fontweight='bold',
+            color=col_txt,
+            bbox=dict(
+                boxstyle='round,pad=0.18',
+                facecolor=col_bg,
+                edgecolor=col_lin,
+                linewidth=0.9,
+                alpha=0.92,
+            ),
+            zorder=6,
+            clip_on=True,
+        )
+
+    s_calc = guia_est.get('s_calc')
+    s_res = guia_est.get('s_res')
+    if s_calc is not None and (t_min <= s_calc <= t_max):
+        if s_res is not None:
+            col_lin, col_bg, col_txt = _colores_residual_fasthypo(s_res)
+            etiqueta_s = f" S-Res {s_res:+.2f}s ({s_calc:.2f}s)" if compacto else f" S-Res: {s_res:+.2f}s (S* {s_calc:.2f}s)"
+        else:
+            col_lin, col_bg, col_txt = ("#475569", "#f1f5f9", "#334155")
+            etiqueta_s = f" S* {s_calc:.2f}s (teór.)"
+
+        ax.axvline(s_calc, color=col_lin, linestyle=':', linewidth=1.6, alpha=0.95, zorder=5)
+        ax.text(
+            s_calc,
+            0.04,
+            etiqueta_s,
+            transform=ax.get_xaxis_transform(),
+            va='bottom',
+            ha='left',
+            fontsize=tam_fuente,
+            fontweight='bold',
+            color=col_txt,
+            bbox=dict(
+                boxstyle='round,pad=0.18',
+                facecolor=col_bg,
+                edgecolor=col_lin,
+                linewidth=0.9,
+                alpha=0.92,
+            ),
+            zorder=6,
+            clip_on=True,
+        )
+
+
 class VentanaPrincipal(QMainWindow):
     cerrado = pyqtSignal()
 
@@ -97,6 +183,7 @@ class VentanaPrincipal(QMainWindow):
         self.archivo_sis = ""
         self.archivo_json = ""
         self.archivo_estacion_activa = ""
+        self.guias_fasthypo = {}  # evento_sis -> {cod_est_4: {'p_calc', 'p_res', 's_calc', 's_res'}}
 
         # Cargar parámetros reales de estaciones y orden canónico de estaciones.csv
         try:
@@ -621,6 +708,7 @@ class VentanaPrincipal(QMainWindow):
         else:
             self.fases_detectadas = {}
 
+        self._cargar_guias_desde_rsa_si_existe(self.archivo_sis)
         self.aplicar_filtro_aportantes()
 
     def decodificar_archivo_fas(self, ruta_fas):
@@ -967,6 +1055,17 @@ class VentanaPrincipal(QMainWindow):
                             linewidth=1.0,
                             alpha=0.9
                         )
+
+                # Dibujar marcas guía P* y S* calculadas por FASTHYPO (verde/ámbar/rojo) si existen
+                guia_est = self.obtener_guia_fasthypo_estacion(nombre_corto)
+                if guia_est and len(tiempos_senal) > 1:
+                    _dibujar_guias_fasthypo(
+                        ax,
+                        guia_est,
+                        float(tiempos_senal[0]),
+                        float(tiempos_senal[-1]),
+                        compacto=True,
+                    )
 
                 nombre_etiqueta = nombre_corto
                 if nombre_corto in self.mapa_estaciones:
@@ -1545,7 +1644,11 @@ class VentanaPrincipal(QMainWindow):
 
         try:
             dlg = DialogoLocalizarFastHypo(evento_p, rutas_salida=rutas_salida, parent=self)
-            if dlg.exec_() == DialogoLocalizarFastHypo.Accepted:
+            res_dlg = dlg.exec_()
+            if getattr(dlg, 'resultado_actual', None) is not None and evento_actual:
+                self._registrar_guias_fasthypo(evento_actual, evento_p, dlg.resultado_actual)
+                self.graficar_evento()
+            if res_dlg == DialogoLocalizarFastHypo.Accepted:
                 self.refrescar_estilo_evento_actual()
         except Exception as e:
             import traceback
@@ -1555,6 +1658,189 @@ class VentanaPrincipal(QMainWindow):
                 "Error en Localización FASTHYPO",
                 f"Ocurrió un error al abrir o ejecutar la localización FASTHYPO:\n{e}",
             )
+
+    def obtener_guia_fasthypo_estacion(self, nombre_corto: str):
+        """Retorna el diccionario de tiempos teóricos P*/S* y residuales de FASTHYPO para el evento activo."""
+        if not hasattr(self, 'guias_fasthypo') or not self.guias_fasthypo:
+            return None
+        evento_actual = self.combo_sis.currentText().strip() if hasattr(self, 'combo_sis') else ""
+        if not evento_actual:
+            return None
+        mapa_ev = self.guias_fasthypo.get(evento_actual)
+        if not mapa_ev:
+            return None
+        return mapa_ev.get(str(nombre_corto).strip().upper()[:4])
+
+    def _registrar_guias_fasthypo(self, evento_sis: str, evento_p: EventoP, resultado) -> None:
+        """
+        Convierte los tiempos teóricos de P y S calculados por FASTHYPO a segundos
+        relativos al inicio de cada traza MiniSEED mostrada en pantalla.
+        """
+        dir_eventos = self.directorios.get('Directorio_eventos', '')
+        if not dir_eventos or resultado is None:
+            return
+
+        # Reconstruir el mismo minuto base UTC usado en construir_evento_p_desde_fases()
+        anio_4d = 2000 + int(evento_p.anio) if int(evento_p.anio) < 100 else int(evento_p.anio)
+        base_min = obspy.UTCDateTime(
+            anio_4d, int(evento_p.mes), int(evento_p.dia), int(evento_p.hora), int(evento_p.minuto), 0
+        )
+
+        # Mapear tiempo de inicio real de la traza por estación (4 caracteres)
+        inicios_por_est = {}
+        for archivo in self.archivos_mseed_todos:
+            cod4 = archivo.split('_')[0].strip().upper()[:4]
+            if cod4 in inicios_por_est:
+                continue
+            ruta_ms = os.path.join(dir_eventos, archivo)
+            try:
+                inicios_por_est[cod4] = obspy.read(ruta_ms, headonly=True)[0].stats.starttime
+            except Exception:
+                try:
+                    inicios_por_est[cod4] = obspy.UTCDateTime(self.fecha_seleccionada)
+                except Exception:
+                    continue
+
+        mapa_guias = {}
+        for e in getattr(resultado, 'estaciones', []):
+            cod4 = str(e.estacion).strip().upper()[:4]
+            t_inicio = inicios_por_est.get(cod4)
+            if t_inicio is None:
+                continue
+
+            # p_res = p_obs - t_teorico_p  =>  t_teorico_p = p_obs - p_res
+            p_calc_rel = float((base_min + (float(e.p_obs) - float(e.p_res))) - t_inicio)
+
+            if float(e.s_obs) > 0.0:
+                s_calc_rel = float((base_min + (float(e.s_obs) - float(e.s_res))) - t_inicio)
+                s_res_val = float(e.s_res)
+            elif float(e.ts_cal) > 0.0:
+                s_calc_rel = float((base_min + (float(resultado.tiempo_origen_s) + float(e.ts_cal))) - t_inicio)
+                s_res_val = None
+            else:
+                s_calc_rel = None
+                s_res_val = None
+
+            mapa_guias[cod4] = {
+                'p_calc': p_calc_rel,
+                'p_res': float(e.p_res),
+                's_calc': s_calc_rel,
+                's_res': s_res_val,
+                'rms': float(getattr(resultado, 'rms', 0.0)),
+            }
+
+        self.guias_fasthypo[evento_sis] = mapa_guias
+
+    def _cargar_guias_desde_rsa_si_existe(self, evento_sis: str) -> None:
+        """
+        Si el evento ya posee un archivo `.rsa` en fastHypo/ y aún no tiene guías
+        en memoria (por ejemplo al abrir un evento ya localizado), extrae P-Res,
+        S-Res y sus tiempos teóricos relativos al inicio de cada traza MiniSEED.
+        """
+        if not evento_sis or evento_sis in self.guias_fasthypo:
+            return
+        if not self.directorio_trabajo or not self.archivos_mseed_todos:
+            return
+
+        dir_fast_dia = self.directorios.get('Directorio_fastHypo', '') if isinstance(self.directorios, dict) else ''
+        if dir_fast_dia and not os.path.isabs(dir_fast_dia):
+            dir_fast_dia = os.path.join(self.directorio_trabajo, dir_fast_dia)
+
+        ruta_rsa = ""
+        try:
+            res_rutas = archivos_fast(evento_sis, self.directorio_trabajo, '', modo_minuto_fast='auto')
+            if self.matriz_eventos:
+                res_rutas = verificar_coincidencias(self.matriz_eventos, evento_sis, res_rutas)
+            if len(res_rutas) >= 3:
+                cand = os.path.join(dir_fast_dia, os.path.basename(res_rutas[2])) if dir_fast_dia else res_rutas[2]
+                if os.path.isfile(cand):
+                    ruta_rsa = cand
+        except Exception:
+            ruta_rsa = ""
+
+        if not ruta_rsa:
+            return
+
+        try:
+            lineas = Path(ruta_rsa).read_text(encoding='latin-1', errors='ignore').splitlines()
+        except OSError:
+            return
+
+        # 1) Extraer fecha/minuto base: "event is dated: 26  1  1  1 22"
+        base_min = None
+        for ln in lineas:
+            m_f = re.search(r"event\s+is\s+dated:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)", ln, re.IGNORECASE)
+            if m_f:
+                yy, mm, dd, hh, mi = (int(g) for g in m_f.groups())
+                anio_4d = 2000 + yy if yy < 100 else yy
+                try:
+                    base_min = obspy.UTCDateTime(anio_4d, mm, dd, hh, mi, 0)
+                except Exception:
+                    base_min = None
+                break
+
+        if base_min is None:
+            return
+
+        # 2) Leer inicio real de cada traza MiniSEED del evento
+        dir_eventos = self.directorios.get('Directorio_eventos', '')
+        inicios_por_est = {}
+        for archivo in self.archivos_mseed_todos:
+            cod4 = archivo.split('_')[0].strip().upper()[:4]
+            if cod4 in inicios_por_est:
+                continue
+            ruta_ms = os.path.join(dir_eventos, archivo)
+            try:
+                inicios_por_est[cod4] = obspy.read(ruta_ms, headonly=True)[0].stats.starttime
+            except Exception:
+                continue
+
+        # 3) Parsear la tabla "sta dist azm ain p-sec tpcal p-res wt s-sec s-res wt"
+        en_tabla = False
+        mapa_guias = {}
+        for ln in lineas:
+            if not en_tabla:
+                if "p-sec" in ln.lower() and "p-res" in ln.lower():
+                    en_tabla = True
+                continue
+            s = ln.strip()
+            if not s or s.lower().startswith("error ellipse"):
+                break
+            toks = s.split()
+            if len(toks) < 8:
+                continue
+            cod4 = toks[0].strip().upper()[:4]
+            t_inicio = inicios_por_est.get(cod4)
+            if t_inicio is None:
+                continue
+            try:
+                p_obs = float(toks[4])
+                p_res = float(toks[6])
+            except ValueError:
+                continue
+            p_calc_rel = float((base_min + (p_obs - p_res)) - t_inicio)
+
+            s_calc_rel = None
+            s_res_val = None
+            if len(toks) >= 10:
+                try:
+                    s_obs = float(toks[8])
+                    s_res = float(toks[9])
+                    if s_obs > 0.0:
+                        s_calc_rel = float((base_min + (s_obs - s_res)) - t_inicio)
+                        s_res_val = s_res
+                except ValueError:
+                    pass
+
+            mapa_guias[cod4] = {
+                'p_calc': p_calc_rel,
+                'p_res': p_res,
+                's_calc': s_calc_rel,
+                's_res': s_res_val,
+            }
+
+        if mapa_guias:
+            self.guias_fasthypo[evento_sis] = mapa_guias
 
 
 class VentanaGrafico(QMainWindow):
@@ -1649,6 +1935,15 @@ class VentanaGrafico(QMainWindow):
         barra_superior.addStretch()
         layout_principal.addLayout(barra_superior)
 
+        # Fila dedicada para residuales FASTHYPO (P-Res y S-Res en verde/ámbar/rojo)
+        self.lbl_guia_fh = QLabel("")
+        self.lbl_guia_fh.setStyleSheet(
+            "font-size: 11px; padding: 3px 8px; background-color: #f8fafc; "
+            "border: 1px solid #cbd5e1; border-radius: 4px;"
+        )
+        self.lbl_guia_fh.setVisible(False)
+        layout_principal.addWidget(self.lbl_guia_fh)
+
         # -------------------------------------------------------------
         # ÁREA DE GRÁFICO MATPLOTLIB (Sin leyenda superior)
         # -------------------------------------------------------------
@@ -1666,9 +1961,6 @@ class VentanaGrafico(QMainWindow):
         self.boton_volver_grafico.clicked.connect(self.close)
         barra_inferior.addWidget(self.boton_volver_grafico)
         layout_principal.addLayout(barra_inferior)
-
-        # Módulo profundo (nivel 3): deshabilitar la X de la ventana para volver siempre por '← Volver'
-        self.setWindowFlags(self.windowFlags() & ~Qt.WindowCloseButtonHint)
 
         self.setCentralWidget(widget_central)
 
@@ -1831,6 +2123,48 @@ class VentanaGrafico(QMainWindow):
 
             # Dibujar líneas verticales a través del gestor de fases
             self.gestor_fases.inicializar_fases(self.ax)
+
+            # Dibujar marcas guía P* y S* de FASTHYPO (relativas a la señal mostrada) si existen
+            guia_est = (
+                self.parent.obtener_guia_fasthypo_estacion(nombre_corto)
+                if self.parent and hasattr(self.parent, 'obtener_guia_fasthypo_estacion')
+                else None
+            )
+            if guia_est:
+                tiempos_det = tr_mostrar.times()
+                if len(tiempos_det) > 1:
+                    _dibujar_guias_fasthypo(
+                        self.ax,
+                        guia_est,
+                        float(tiempos_det[0]),
+                        float(tiempos_det[-1]),
+                        compacto=False,
+                    )
+                partes_fh = []
+                if guia_est.get('p_calc') is not None and guia_est.get('p_res') is not None:
+                    _, bg_p, tx_p = _colores_residual_fasthypo(guia_est['p_res'])
+                    partes_fh.append(
+                        f"<span style='background:{bg_p}; color:{tx_p}; font-weight:bold; padding:2px 6px; border-radius:3px;'>"
+                        f"P-Res: {guia_est['p_res']:+.2f}s  (P* = {guia_est['p_calc']:.2f}s)</span>"
+                    )
+                if guia_est.get('s_calc') is not None:
+                    if guia_est.get('s_res') is not None:
+                        _, bg_s, tx_s = _colores_residual_fasthypo(guia_est['s_res'])
+                        partes_fh.append(
+                            f"<span style='background:{bg_s}; color:{tx_s}; font-weight:bold; padding:2px 6px; border-radius:3px;'>"
+                            f"S-Res: {guia_est['s_res']:+.2f}s  (S* = {guia_est['s_calc']:.2f}s)</span>"
+                        )
+                    else:
+                        partes_fh.append(
+                            f"<span style='background:#f1f5f9; color:#334155; font-weight:bold; padding:2px 6px; border-radius:3px;'>"
+                            f"S-Res: ---  (S* teór. = {guia_est['s_calc']:.2f}s)</span>"
+                        )
+                if partes_fh and hasattr(self, 'lbl_guia_fh'):
+                    self.lbl_guia_fh.setText("<b>FASTHYPO (relativo a la señal):</b>&nbsp;&nbsp;" + "&nbsp;&nbsp;&nbsp;".join(partes_fh))
+                    self.lbl_guia_fh.setVisible(True)
+            elif hasattr(self, 'lbl_guia_fh'):
+                self.lbl_guia_fh.setVisible(False)
+
             self.actualizar_info_fases()
 
             # Conexión limpia de eventos interactivos:

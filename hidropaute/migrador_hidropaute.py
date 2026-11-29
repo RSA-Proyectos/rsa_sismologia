@@ -21,12 +21,14 @@ Dos pestañas:
        cierre oficial del día (_aux.csv, _cat, _rep, _res, .xml) a `reconstruir_eventos_dia()`.
 """
 
+import bisect
+import calendar
 import os
 import re
 import shutil
 import struct
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -71,6 +73,46 @@ from rsa_procesamiento import reconstruir_eventos_dia
 
 
 MARCA_TRAMA_SIS = b"\x02\x20\x02\x00\x40\x00"
+
+
+def validar_destino_hidropaute(dir_destino_dia: str, dirs_resueltos: dict = None) -> Path:
+    """
+    Candado de seguridad obligatorio para impedir que el migrador de HIDROPAUTE
+    pueda escribir jamás fuera de la carpeta DIA destino seleccionada o sobre
+    la base de datos principal (ej. C:\\DIA).
+    """
+    if not dir_destino_dia or not str(dir_destino_dia).strip():
+        raise ValueError("La carpeta DIA destino está vacía.")
+
+    destino_res = Path(str(dir_destino_dia).strip()).resolve()
+
+    # Bloqueo absoluto de la base de datos principal X:\DIA (ej. C:\DIA)
+    if len(destino_res.parts) == 2 and destino_res.parts[1].upper() == "DIA":
+        raise ValueError(
+            f"OPERACIÓN BLOQUEADA POR SEGURIDAD:\n"
+            f"La ruta '{destino_res}' corresponde a la base de datos PRINCIPAL.\n"
+            f"El migrador HIDROPAUTE solo puede operar sobre una carpeta aislada "
+            f"(ej. C:\\DIA\\HIDROPAUTE\\DIA)."
+        )
+
+    if dirs_resueltos is not None:
+        dir_trab_res = Path(dirs_resueltos['Directorio_trabajo']).resolve()
+        dir_base_res = Path(dirs_resueltos['Directorio_base']).resolve()
+        if dir_trab_res != destino_res:
+            raise RuntimeError(
+                f"SEGURIDAD ABORTADA: obtener_directorios() resolvió Directorio_trabajo='{dir_trab_res}' "
+                f"en lugar del destino autorizado '{destino_res}'."
+            )
+        try:
+            comun = os.path.commonpath([str(dir_base_res), str(destino_res)])
+        except ValueError as exc:
+            raise RuntimeError(f"SEGURIDAD ABORTADA: ruta base en unidad distinta: {dir_base_res}") from exc
+        if Path(comun).resolve() != destino_res or dir_base_res == destino_res:
+            raise RuntimeError(
+                f"SEGURIDAD ABORTADA: Directorio_base='{dir_base_res}' está fuera del destino '{destino_res}'."
+            )
+
+    return destino_res
 
 
 # ===========================================================================
@@ -237,8 +279,8 @@ def sanear_csv_preliminar_hidropaute(ruta_csv: str, parametros: dict) -> int:
     for fila in filas:
         if not fila or len(fila) < 3:
             continue
-        # Saltar fila cabecera antigua
-        if str(fila[0]).strip() == '0' and 'fecha' in str(fila[1]).lower():
+        # Saltar fila cabecera antigua ('0;Fecha...' o 'N°;Fecha Hora (UTC)...')
+        if 'fecha' in str(fila[1]).lower():
             modificado = True
             continue
 
@@ -285,6 +327,8 @@ def convertir_anio_celec_v2(
         'errores': 0,
         'cancelado': False,
     }
+    # Validación previa estricta de la carpeta DIA destino
+    validar_destino_hidropaute(dir_destino_dia)
     raiz_dest = str(dir_destino_dia).rstrip("/\\") + "/"
     mapa_cod_idx = {c: i for i, c in enumerate(parametros.get('CODIGO', []))}
     componentes = parametros.get('COMPONENTE', [])
@@ -355,6 +399,7 @@ def convertir_anio_celec_v2(
 
         archivo_base = os.path.join(raiz_dest, f"{fecha_larga}000000")
         dirs = obtener_directorios(archivo_base)
+        validar_destino_hidropaute(dir_destino_dia, dirs)
         for k_dir in (
             'Directorio_base', 'Directorio_dia', 'Directorio_eventos',
             'Directorio_registros', 'Directorio_fastHypo', 'Directorio_reportes',
@@ -461,6 +506,265 @@ def convertir_anio_celec_v2(
     return res
 
 
+def _indexar_estaciones_disponibles(dir_destino_dia: str) -> list:
+    """
+    Escanea `dir_destino_dia` buscando todos los archivos `*_estaciones.csv`
+    válidos (> 0 B) y retorna una lista ordenada de tuplas `(date, ruta_str)`.
+    """
+    encontrados = {}
+    if not os.path.isdir(dir_destino_dia):
+        return []
+
+    for r_act, _ds, fs in os.walk(dir_destino_dia):
+        for f in fs:
+            if not f.lower().endswith("_estaciones.csv"):
+                continue
+            ruta_f = os.path.join(r_act, f)
+            try:
+                if os.path.getsize(ruta_f) <= 0:
+                    continue
+            except OSError:
+                continue
+            digs = re.sub(r"\D", "", f)
+            try:
+                if len(digs) >= 8:
+                    dt_f = date(int(digs[:4]), int(digs[4:6]), int(digs[6:8]))
+                elif len(digs) >= 6:
+                    dt_f = date(2000 + int(digs[:2]), int(digs[2:4]), int(digs[4:6]))
+                else:
+                    continue
+                encontrados[dt_f] = ruta_f
+            except ValueError:
+                continue
+
+    return sorted(encontrados.items(), key=lambda x: x[0])
+
+
+def _obtener_estaciones_mas_cercano(fecha_obj: date, indice_est: list):
+    """
+    Devuelve la ruta del archivo `*_estaciones.csv` cuya fecha es más cercana
+    a `fecha_obj` (en días absolutos; en caso de empate prefiere el anterior).
+    """
+    if not indice_est:
+        return None
+    fechas = [x[0] for x in indice_est]
+    pos = bisect.bisect_left(fechas, fecha_obj)
+    if pos == 0:
+        return indice_est[0][1]
+    if pos >= len(indice_est):
+        return indice_est[-1][1]
+    f_prev, r_prev = indice_est[pos - 1]
+    f_sig, r_sig = indice_est[pos]
+    if (fecha_obj - f_prev).days <= (f_sig - fecha_obj).days:
+        return r_prev
+    return r_sig
+
+
+def _crear_estructura_dia_vacio(dirs: dict, fecha_larga: str, ruta_estaciones_ref=None) -> None:
+    """
+    Crea la estructura completa de un día sin eventos en formato moderno (4D),
+    idéntica a un día sin eventos de la base principal `C:\\DIA`, evitando que
+    `cargar_dia()` / `Guardar_dia()` fallen al abrir o salir del día.
+    """
+    for k_dir in (
+        'Directorio_base', 'Directorio_dia', 'Directorio_eventos',
+        'Directorio_registros', 'Directorio_fastHypo', 'Directorio_reportes',
+        'Directorio_acelerogramas',
+    ):
+        os.makedirs(dirs[k_dir], exist_ok=True)
+
+    dir_base = dirs['Directorio_base']
+    dir_rep = dirs['Directorio_reportes']
+
+    # 1) AAAAMMDD000000.csv (vacío, 0 B)
+    ruta_csv = os.path.join(dir_base, f"{fecha_larga}000000.csv")
+    if not os.path.isfile(ruta_csv):
+        Path(ruta_csv).write_text("", encoding="utf-8")
+
+    # 2) AAAAMMDD000000.xml (raíz <sismo /> válida)
+    ruta_xml = os.path.join(dir_base, f"{fecha_larga}000000.xml")
+    if not os.path.isfile(ruta_xml):
+        Path(ruta_xml).write_text("<?xml version='1.0' encoding='utf-8'?>\n<sismo />", encoding="utf-8")
+
+    # 3) AAAAMMDD000000_cat.csv
+    ruta_cat = os.path.join(dir_base, f"{fecha_larga}000000_cat.csv")
+    if not os.path.isfile(ruta_cat):
+        escritura_archivo(ruta_cat, [[
+            "Id", "anio", "mes", "dia", "hora", "min", "seg", "lat", "long", "prof",
+            "rms", "e-x", "e-y", "e-0", "e-z", "Mag", "Tipo Mag", "Fuente", "ruta", "Ubicacion",
+        ]])
+
+    # 4) AAAAMMDD000000_rep.csv
+    ruta_rep = os.path.join(dir_base, f"{fecha_larga}000000_rep.csv")
+    if not os.path.isfile(ruta_rep):
+        escritura_archivo(ruta_rep, [[
+            "0", "Fecha; Hora (UTC)", "Evento", "Magn.", "Prof.(km)", "Lat.", "Long.", "Ubicación",
+        ]])
+
+    # 5) AAAAMMDD000000_res.csv
+    ruta_res = os.path.join(dir_base, f"{fecha_larga}000000_res.csv")
+    if not os.path.isfile(ruta_res):
+        escritura_archivo(ruta_res, [
+            ["SISMO", "FF", "FC", "TELESISMOS", "Local_CONTROL", "INDEFINIDO", "Ruido"],
+            ["0", "0", "0", "0", "0", "0", "0"],
+        ])
+
+    # 6) AAAAMMDD_estaciones.csv (desde el día más cercano que lo tenga)
+    ruta_est = os.path.join(dir_base, f"{fecha_larga}_estaciones.csv")
+    if not os.path.isfile(ruta_est) and ruta_estaciones_ref and os.path.isfile(ruta_estaciones_ref):
+        shutil.copy2(ruta_estaciones_ref, ruta_est)
+
+    # 7) reportes/AAAAMMDD_resp.csv
+    ruta_resp = os.path.join(dir_rep, f"{fecha_larga}_resp.csv")
+    if not os.path.isfile(ruta_resp):
+        escritura_archivo(ruta_resp, [
+            ["RESPONSABLE", "HORA", "TOT.", "SIS.", "FF", "FC", "IND.", "TEL.",
+             "Local_CONTROL.", "Ruido", "3 est", "4 est", "5 est", "6 est", "7 est", "8 est"],
+            ["HIDROPAUTE", "12H", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
+            ["HIDROPAUTE", "18H", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
+            ["HIDROPAUTE", "24H", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
+        ])
+
+    # 8) reportes/AAAAMMDD_tiempos.csv
+    ruta_tiempos = os.path.join(dir_rep, f"{fecha_larga}_tiempos.csv")
+    if not os.path.isfile(ruta_tiempos):
+        escritura_archivo(ruta_tiempos, [
+            ["HIDROPAUTE", "12H", "0", "0", "0", "0", "0", "0", "0", "0"],
+            ["HIDROPAUTE", "18H", "0", "0", "0", "0", "0", "0", "0", "0"],
+            ["HIDROPAUTE", "24H", "0", "0", "0", "0", "0", "0", "0", "0"],
+        ])
+
+
+def reparar_y_completar_hidropaute_dia(
+    dir_destino_dia: str,
+    parametros: dict,
+    anios_objetivo=None,
+    progreso_cb=None,
+    cancelar_cb=None,
+) -> dict:
+    """
+    Repara y completa la estructura de `HIDROPAUTE\\DIA` (por defecto 2011–2016)
+    para que coincida al 100% con la estructura de `C:\\DIA` principal:
+      1. Crea todos los días calendario sin eventos que falten en cada año.
+      2. Copia `AAAAMMDD_estaciones.csv` desde el día más cercano que lo tenga.
+      3. Reconstruye `.xml`, `_cat.csv`, `_rep.csv`, `_res.csv`, `_aux.csv`,
+         `reportes/_resp.csv` y `reportes/_tiempos.csv` en los días incompletos.
+    """
+    validar_destino_hidropaute(dir_destino_dia)
+    raiz_dest = str(dir_destino_dia).rstrip("/\\") + "/"
+
+    if not anios_objetivo:
+        anios_objetivo = [
+            int(nom) for nom in sorted(os.listdir(dir_destino_dia))
+            if nom.isdigit() and 2011 <= int(nom) <= 2016 and os.path.isdir(os.path.join(dir_destino_dia, nom))
+        ]
+    if not anios_objetivo:
+        anios_objetivo = list(range(2011, 2017))
+
+    indice_est = _indexar_estaciones_disponibles(dir_destino_dia)
+
+    # Construir lista completa de fechas calendario para los años objetivo
+    fechas_todas = []
+    for anio in sorted(anios_objetivo):
+        d_ini = date(anio, 1, 1)
+        d_fin = date(anio, 12, 31)
+        cur = d_ini
+        while cur <= d_fin:
+            fechas_todas.append(cur)
+            cur += timedelta(days=1)
+
+    res = {
+        'dias_evaluados': 0,
+        'dias_vacios_creados': 0,
+        'estaciones_copiados': 0,
+        'dias_reconstruidos': 0,
+        'errores': 0,
+        'cancelado': False,
+        'plantillas_estaciones': len(indice_est),
+    }
+    total = max(1, len(fechas_todas))
+
+    for idx, fecha_obj in enumerate(fechas_todas, start=1):
+        if cancelar_cb and cancelar_cb():
+            res['cancelado'] = True
+            return res
+
+        fecha_larga = fecha_obj.strftime("%Y%m%d")
+        if progreso_cb:
+            progreso_cb(idx, total, f"Verificando {fecha_obj.strftime('%Y-%m-%d')} ({idx}/{len(fechas_todas)})")
+
+        archivo_base = os.path.join(raiz_dest, f"{fecha_larga}000000")
+        dirs = obtener_directorios(archivo_base)
+        validar_destino_hidropaute(dir_destino_dia, dirs)
+
+        dir_base = dirs['Directorio_base']
+        ruta_csv = os.path.join(dir_base, f"{fecha_larga}000000.csv")
+        ruta_xml = os.path.join(dir_base, f"{fecha_larga}000000.xml")
+        ruta_est = os.path.join(dir_base, f"{fecha_larga}_estaciones.csv")
+        ruta_resp = os.path.join(dirs['Directorio_reportes'], f"{fecha_larga}_resp.csv")
+        ruta_tiemp = os.path.join(dirs['Directorio_reportes'], f"{fecha_larga}_tiempos.csv")
+
+        est_ref = _obtener_estaciones_mas_cercano(fecha_obj, indice_est)
+
+        # Caso A: Día no existe o no tiene CSV principal (o CSV vacío 0 B)
+        if (not os.path.isdir(dir_base)) or (not os.path.isfile(ruta_csv)) or (os.path.getsize(ruta_csv) == 0):
+            era_nuevo = not os.path.isdir(dir_base) or not os.path.isfile(ruta_csv)
+            est_existia = os.path.isfile(ruta_est)
+            _crear_estructura_dia_vacio(dirs, fecha_larga, ruta_estaciones_ref=est_ref)
+            if era_nuevo:
+                res['dias_vacios_creados'] += 1
+            if not est_existia and os.path.isfile(ruta_est):
+                res['estaciones_copiados'] += 1
+            res['dias_evaluados'] += 1
+            continue
+
+        # Caso B: Día con eventos — asegurar subcarpetas, _estaciones.csv y reconstrucción si falta algún archivo clave
+        os.makedirs(dirs['Directorio_reportes'], exist_ok=True)
+        if not os.path.isfile(ruta_est) and est_ref and os.path.isfile(est_ref):
+            try:
+                shutil.copy2(est_ref, ruta_est)
+                res['estaciones_copiados'] += 1
+            except OSError:
+                pass
+
+        necesita_reconstruir = (
+            not os.path.isfile(ruta_xml)
+            or not os.path.isfile(ruta_resp)
+            or not os.path.isfile(ruta_tiemp)
+            or not os.path.isfile(os.path.join(dir_base, f"{fecha_larga}000000_cat.csv"))
+            or not os.path.isfile(os.path.join(dir_base, f"{fecha_larga}000000_rep.csv"))
+            or not os.path.isfile(os.path.join(dir_base, f"{fecha_larga}000000_res.csv"))
+        )
+        if necesita_reconstruir:
+            try:
+                reconstruir_eventos_dia(
+                    archivo=archivo_base,
+                    responsable="HIDROPAUTE",
+                    sobrescribir_existentes=False,
+                    solo_presentes_en_csv=True,
+                    reconstruir_sis=False,
+                    regenerar_consolidado_dia=True,
+                    regenerar_pdf_diario=False,
+                    normalizar_4_digitos=True,
+                    parametros=parametros,
+                )
+                # Garantizar tiempos.csv aunque el día solo tuviera eventos sin tiempos
+                if not os.path.isfile(ruta_tiemp):
+                    escritura_archivo(ruta_tiemp, [
+                        ["HIDROPAUTE", "12H", "0", "0", "0", "0", "0", "0", "0", "0"],
+                        ["HIDROPAUTE", "18H", "0", "0", "0", "0", "0", "0", "0", "0"],
+                        ["HIDROPAUTE", "24H", "0", "0", "0", "0", "0", "0", "0", "0"],
+                    ])
+                res['dias_reconstruidos'] += 1
+            except Exception as exc:
+                res['errores'] += 1
+                print(f"Aviso reparando {fecha_larga}: {exc}")
+
+        res['dias_evaluados'] += 1
+
+    return res
+
+
 # ===========================================================================
 # HILO DE TRABAJO EN SEGUNDO PLANO (QThread)
 # ===========================================================================
@@ -491,12 +795,44 @@ class HiloMigradorHidropaute(QThread):
                 self._run_estandarizar(parametros, resumen)
             elif self.modo == 'convertir_celec':
                 self._run_convertir_celec(parametros, resumen)
+            elif self.modo == 'reparar_2011_2016':
+                self._run_reparar_2011_2016(parametros, resumen)
         except Exception as exc:
             resumen['mensaje'] = f"Error inesperado: {exc}"
             self.bitacora.emit(f"❌ {resumen['mensaje']}")
         self.finalizado.emit(resumen)
 
+    def _run_reparar_2011_2016(self, parametros, resumen):
+        self.bitacora.emit(f"=== Reparando y completando estructura (2011–2016) en {self.dir_base_hp} ===")
+
+        def _cb(i_d, n_d, txt):
+            self.progreso.emit(i_d, n_d, txt)
+
+        r = reparar_y_completar_hidropaute_dia(
+            dir_destino_dia=self.dir_base_hp,
+            parametros=parametros,
+            progreso_cb=_cb,
+            cancelar_cb=self.esta_cancelado,
+        )
+        if r.get('cancelado'):
+            resumen['cancelado'] = True
+            resumen['mensaje'] = "Reparación cancelada por el usuario."
+            self.bitacora.emit(f"⚠ {resumen['mensaje']}")
+            return
+
+        resumen['ok'] = True
+        resumen['mensaje'] = (
+            f"Reparación completada: {r['dias_evaluados']} días verificados | "
+            f"{r['dias_vacios_creados']} días sin eventos creados | "
+            f"{r['estaciones_copiados']} _estaciones.csv copiados (del día más cercano, "
+            f"{r['plantillas_estaciones']} plantillas disponibles) | "
+            f"{r['dias_reconstruidos']} días reconstruidos (.xml/_cat/_rep/_res/_resp) | "
+            f"{r['errores']} errores."
+        )
+        self.bitacora.emit(f"\n✓ {resumen['mensaje']}")
+
     def _run_estandarizar(self, parametros, resumen):
+        validar_destino_hidropaute(self.dir_base_hp)
         raiz = str(self.dir_base_hp).rstrip("/\\") + "/"
         dias_encontrados = []
         pat_dia = re.compile(r"^(\d{4})_(\d{2})_(\d{2})$")
@@ -528,6 +864,7 @@ class HiloMigradorHidropaute(QThread):
             archivo_base = os.path.join(raiz, f"{fecha_larga}000000")
             try:
                 dirs = obtener_directorios(archivo_base)
+                validar_destino_hidropaute(self.dir_base_hp, dirs)
                 toks = sanear_csv_preliminar_hidropaute(dirs.get('archivo_csv', ''), parametros)
                 toks_tot += toks
                 r_dia = reconstruir_eventos_dia(
@@ -690,6 +1027,31 @@ class VentanaMigradorHidropaute(QMainWindow):
         g2.addWidget(self.btn_run_t2, 4, 0, 1, 3)
         self.tabs.addTab(tab2, "2. Convertir Proceso V2 (Celec 2011–2016)")
 
+        # --- Pestaña 3: Reparar y Completar Días 2011-2016 ---
+        tab3 = QWidget()
+        g3 = QGridLayout(tab3)
+        g3.addWidget(QLabel("Carpeta HIDROPAUTE\\DIA (2011–2016):"), 0, 0)
+        self.txt_dir_hp3 = QLineEdit(r"C:\DIA\HIDROPAUTE\DIA")
+        g3.addWidget(self.txt_dir_hp3, 0, 1)
+        btn_ex4 = QPushButton("Examinar...")
+        btn_ex4.clicked.connect(lambda: self._elegir_dir(self.txt_dir_hp3))
+        g3.addWidget(btn_ex4, 0, 2)
+
+        lbl_d3 = QLabel(
+            "• Crea todos los días calendario sin eventos faltantes en 2011–2016 (estructura idéntica a C:\\DIA).\n"
+            "• Copia AAAAMMDD_estaciones.csv desde el día más cercano que lo tenga en HIDROPAUTE\\DIA.\n"
+            "• Reconstruye los días de 2011–2016 que quedaron sin .xml, _cat.csv, _rep.csv, _res.csv, _resp.csv o _tiempos.csv."
+        )
+        lbl_d3.setWordWrap(True)
+        g3.addWidget(lbl_d3, 1, 0, 1, 3)
+
+        self.btn_run_t3 = QPushButton("Reparar y Completar Estructura HIDROPAUTE\\DIA (2011–2016)")
+        self.btn_run_t3.setMinimumHeight(34)
+        self.btn_run_t3.setStyleSheet("font-weight: bold; background-color: #E65100; color: white;")
+        self.btn_run_t3.clicked.connect(self._lanzar_reparar_2011_2016)
+        g3.addWidget(self.btn_run_t3, 2, 0, 1, 3)
+        self.tabs.addTab(tab3, "3. Reparar y Completar Días (2011–2016)")
+
         lay.addWidget(self.tabs)
 
         # --- Progreso y Bitácora ---
@@ -760,10 +1122,66 @@ class VentanaMigradorHidropaute(QMainWindow):
         hilo.finalizado.connect(self._al_finalizar)
         hilo.start()
 
+    def _confirmar_destino_con_usuario(
+        self,
+        titulo_operacion: str,
+        dir_destino_dia: str,
+        detalle_extra: str,
+        fecha_muestra: str,
+    ) -> bool:
+        """
+        Verifica el candado de seguridad y muestra una ventana emergente obligatoria
+        con la ruta exacta de la carpeta DIA donde se escribirá, exigiendo la
+        autorización explícita del usuario antes de iniciar cualquier escritura.
+        """
+        try:
+            destino_res = validar_destino_hidropaute(dir_destino_dia)
+            archivo_prueba = os.path.join(str(destino_res), f"{fecha_muestra}000000")
+            dirs_prueba = obtener_directorios(archivo_prueba)
+            validar_destino_hidropaute(str(destino_res), dirs_prueba)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Destino bloqueado por seguridad",
+                f"No se puede ejecutar la operación:\n\n{exc}",
+            )
+            return False
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Warning)
+        msg.setWindowTitle("Autorización obligatoria — Carpeta DIA destino")
+        msg.setText(
+            f"<b>Confirme la carpeta DIA donde se escribirán los datos</b><br><br>"
+            f"<b>Operación:</b> {titulo_operacion}<br>"
+            f"<b>Carpeta DIA destino verificada:</b><br>"
+            f"<span style='color:#B71C1C; font-size:11pt; font-family:Consolas,monospace;'>"
+            f"{dirs_prueba['Directorio_trabajo']}</span>"
+        )
+        msg.setInformativeText(
+            f"{detalle_extra}\n\n"
+            f"Ejemplo real de ruta donde se guardarán los archivos:\n"
+            f"  {dirs_prueba['Directorio_base']}\n\n"
+            f"Verificación de seguridad: la base de datos principal (C:\\DIA) NO será modificada.\n\n"
+            f"¿Autoriza continuar y escribir únicamente dentro de esta carpeta DIA?"
+        )
+        btn_autorizar = msg.addButton("Sí, autorizo continuar", QMessageBox.AcceptRole)
+        btn_cancelar = msg.addButton("Cancelar", QMessageBox.RejectRole)
+        msg.setDefaultButton(btn_cancelar)
+        msg.exec_()
+        return msg.clickedButton() == btn_autorizar
+
     def _lanzar_estandarizar(self):
         d = self.txt_dir_hp.text().strip()
         if not os.path.isdir(d):
             QMessageBox.warning(self, "Carpeta inválida", "Seleccione una carpeta HIDROPAUTE\\DIA existente.")
+            return
+        autorizado = self._confirmar_destino_con_usuario(
+            titulo_operacion="1. Estandarizar HIDROPAUTE Preliminar (2003–2010)",
+            dir_destino_dia=d,
+            detalle_extra="Se normalizarán los archivos de 2D a 4D, tokens de estaciones y catálogos diarios.",
+            fecha_muestra="20100101",
+        )
+        if not autorizado:
             return
         self._iniciar(HiloMigradorHidropaute('estandarizar_2003_2010', d, parent=self))
 
@@ -780,6 +1198,15 @@ class VentanaMigradorHidropaute(QMainWindow):
         if not seleccionadas:
             QMessageBox.warning(self, "Sin años", "Marque al menos una carpeta anual Celec para convertir.")
             return
+        nombres_anios = ", ".join(os.path.basename(p) for p in seleccionadas)
+        autorizado = self._confirmar_destino_con_usuario(
+            titulo_operacion="2. Convertir Proceso V2 (Celec 2011–2016)",
+            dir_destino_dia=dest,
+            detalle_extra=f"Carpetas origen seleccionadas: {nombres_anios}",
+            fecha_muestra="20110107",
+        )
+        if not autorizado:
+            return
         self._iniciar(
             HiloMigradorHidropaute(
                 'convertir_celec',
@@ -789,6 +1216,24 @@ class VentanaMigradorHidropaute(QMainWindow):
                 parent=self,
             )
         )
+
+    def _lanzar_reparar_2011_2016(self):
+        d = self.txt_dir_hp3.text().strip()
+        if not os.path.isdir(d):
+            QMessageBox.warning(self, "Carpeta inválida", "Seleccione una carpeta HIDROPAUTE\\DIA existente.")
+            return
+        autorizado = self._confirmar_destino_con_usuario(
+            titulo_operacion="3. Reparar y Completar Días HIDROPAUTE (2011–2016)",
+            dir_destino_dia=d,
+            detalle_extra=(
+                "Se crearán los días calendario sin eventos faltantes, se copiará AAAAMMDD_estaciones.csv "
+                "desde el día más cercano disponible y se reconstruirán los .xml/_cat/_rep/_res/_resp faltantes."
+            ),
+            fecha_muestra="20150106",
+        )
+        if not autorizado:
+            return
+        self._iniciar(HiloMigradorHidropaute('reparar_2011_2016', d, parent=self))
 
     def _cancelar(self):
         if self.hilo and self.hilo.isRunning():

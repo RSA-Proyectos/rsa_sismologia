@@ -7,12 +7,22 @@ from datetime import datetime, timedelta
 import matplotlib
 matplotlib.use('Qt5Agg')
 import matplotlib.pyplot as plt
-from matplotlib.dates import DateFormatter
+from matplotlib.dates import DateFormatter, date2num
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QFileDialog, QLabel, QDateTimeEdit, QDoubleSpinBox, QMessageBox
+    QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
+    QPushButton, QFileDialog, QLabel, QLineEdit, QDateTimeEdit, QDoubleSpinBox, QMessageBox
 )
 from PyQt5.QtCore import QDateTime, Qt
+
+try:
+    import openpyxl
+except ImportError:
+    openpyxl = None
+
+DIRECTORIO_RESPALDO_NIVELES_DEFECTO = r"I:\Mi unidad\Convenio ELECAUSTRO\niveles\niveles csv"
 
 def extraer_hasta_directorio(ruta_completa, nombre_directorio):
     partes = Path(ruta_completa).parts
@@ -555,6 +565,198 @@ def calcular_ticks_eje_y(y0, y1, divisiones_deseadas=4):
 
 
 
+def identificar_presa_hoja(nombre_hoja, cabeceras, primer_tag=""):
+    """
+    Identifica el nombre canónico de la presa (para subcarpeta y prefijo
+    `Niveles<Presa>_desde_...csv`) y su título descriptivo a partir del nombre
+    de la hoja Excel, las filas de cabecera y el primer `tagName`.
+    """
+    textos = [str(nombre_hoja or ""), str(primer_tag or "")]
+    for fila in (cabeceras or []):
+        if isinstance(fila, (list, tuple)):
+            textos.extend(str(c or "") for c in fila)
+        else:
+            textos.append(str(fila or ""))
+    combinado = " ".join(textos).lower()
+
+    if "chanlud" in combinado or "chacz" in combinado:
+        return ("Chanlud", "REPRESA CHANLUD")
+    if "labrado" in combinado or "labcz" in combinado:
+        return ("Labrado", "REPRESA EL LABRADO")
+
+    # Respaldo extensible para futuras presas
+    limpio = re.sub(r"^(niveles?|represa|embalse|presa)[\s_\-]*", "", str(nombre_hoja or "").strip(), flags=re.IGNORECASE)
+    limpio = re.sub(r"[^A-Za-z0-9]", "", limpio)
+    nombre_presa = limpio.capitalize() if limpio else "Embalse"
+    return (nombre_presa, f"REPRESA {nombre_presa.upper()}")
+
+
+def leer_excel_niveles_embalses(ruta_xlsx):
+    """
+    Lee directamente un archivo Excel (.xlsx / .xlsm) de niveles de embalses
+    (ej. ELECAUSTRO con hojas NivelChanlud / NivelLabrado), identifica cada presa,
+    normaliza sus fechas usando el mismo motor deductor del módulo y retorna una
+    lista de diccionarios listos para graficar, respaldar e integrar.
+    """
+    if openpyxl is None:
+        raise RuntimeError("No está instalada la librería 'openpyxl' en este entorno Python.")
+    if not ruta_xlsx or not os.path.isfile(ruta_xlsx):
+        raise FileNotFoundError(f"No se encontró el archivo Excel: {ruta_xlsx}")
+
+    wb = openpyxl.load_workbook(ruta_xlsx, data_only=True, read_only=True)
+    resultados = []
+    try:
+        for nombre_hoja in wb.sheetnames:
+            ws = wb[nombre_hoja]
+            filas_raw = []
+            for row in ws.iter_rows(values_only=True):
+                if row and any(c is not None and str(c).strip() != "" for c in row):
+                    filas_raw.append(list(row))
+
+            if len(filas_raw) < 2:
+                continue
+
+            # Detectar columna inicial útil (en ELECAUSTRO la col. A suele venir vacía)
+            col_inicio = 0
+            fila_tag_idx = None
+            for idx_f, fila in enumerate(filas_raw[:15]):
+                for idx_c, cel in enumerate(fila):
+                    if isinstance(cel, str) and cel.strip().lower() in ("tagname", "tag", "estacion", "sensor"):
+                        col_inicio = idx_c
+                        fila_tag_idx = idx_f
+                        break
+                if fila_tag_idx is not None:
+                    break
+
+            if fila_tag_idx is None:
+                # Buscar primera fila con >= 3 celdas no vacías
+                for fila in filas_raw[:15]:
+                    no_vacias = [i for i, c in enumerate(fila) if c is not None and str(c).strip() != ""]
+                    if len(no_vacias) >= 3:
+                        col_inicio = no_vacias[0]
+                        break
+
+            # Recortar todas las filas desde col_inicio (3 columnas: tag, fecha, nivel)
+            filas_rec = []
+            for fila in filas_raw:
+                sub = list(fila[col_inicio:col_inicio + 3])
+                while len(sub) < 3:
+                    sub.append(None)
+                filas_rec.append(sub)
+
+            inicio_datos = (fila_tag_idx + 1) if fila_tag_idx is not None else 0
+            if fila_tag_idx is None:
+                # Detectar primera fila cuya col 1 sea datetime o fecha texto reconocible
+                for idx_f, fila in enumerate(filas_rec[:25]):
+                    val_f = fila[1]
+                    if isinstance(val_f, datetime):
+                        inicio_datos = idx_f
+                        break
+                    if val_f is not None and analizar_estructura_fecha(str(val_f)):
+                        inicio_datos = idx_f
+                        break
+
+            cabeceras_raw = filas_rec[:inicio_datos]
+            cuerpo = filas_rec[inicio_datos:]
+            if not cuerpo:
+                continue
+
+            # Separar si las fechas vienen como datetime nativos de Excel o como texto
+            hay_textos_fecha = any(
+                (f[1] is not None) and (not isinstance(f[1], datetime)) and str(f[1]).strip() != ""
+                for f in cuerpo
+            )
+            orden_archivo = 'DMY'
+            formato_ref = 'Excel datetime'
+            evidencia = 'Celdas de fecha nativas de Excel'
+            if hay_textos_fecha:
+                textos_f = [str(f[1]).strip() for f in cuerpo if f[1] is not None and not isinstance(f[1], datetime)]
+                orden_ded, inf_ded = deducir_orden_fecha(textos_f)
+                orden_archivo = orden_ded or 'DMY'
+                primera_est = next((analizar_estructura_fecha(t) for t in textos_f if analizar_estructura_fecha(t)), None)
+                formato_ref = (
+                    construir_formato_fecha(primera_est, orden_archivo)
+                    if primera_est is not None else '%d/%m/%Y %H:%M:%S'
+                )
+                evidencia = inf_ded.get('evidencia', '') if isinstance(inf_ded, dict) else ''
+
+            filas_dt = []
+            descartadas = 0
+            primer_tag = ""
+            for fila in cuerpo:
+                tag_txt = str(fila[0]).strip() if fila[0] is not None else ""
+                fecha_raw = fila[1]
+                nivel_raw = fila[2]
+                if not tag_txt or fecha_raw is None or nivel_raw is None:
+                    descartadas += 1
+                    continue
+
+                if isinstance(fecha_raw, datetime):
+                    dt = fecha_raw.replace(microsecond=0)
+                else:
+                    dt = interpretar_fecha(str(fecha_raw).strip(), orden_archivo, formato_ref)
+                    if dt is None:
+                        descartadas += 1
+                        continue
+
+                try:
+                    nivel_val = float(str(nivel_raw).strip().replace(",", "."))
+                    if math.isnan(nivel_val) or math.isinf(nivel_val):
+                        descartadas += 1
+                        continue
+                except ValueError:
+                    descartadas += 1
+                    continue
+
+                if not primer_tag:
+                    primer_tag = tag_txt
+                filas_dt.append([tag_txt, dt, nivel_val])
+
+            if not filas_dt:
+                continue
+
+            filas_dt.sort(key=lambda x: x[1])
+            fecha_min = filas_dt[0][1]
+            fecha_max = filas_dt[-1][1]
+            nombre_presa, titulo_presa = identificar_presa_hoja(nombre_hoja, cabeceras_raw, primer_tag)
+
+            # Conservar primera línea de complejo hidroeléctrico si venía en el Excel
+            linea_complejo = "COMPLEJO HIDROELECTRICO MACHANGARA"
+            for cab in cabeceras_raw:
+                txt0 = str(cab[0] or "").strip()
+                if txt0 and "complejo" in txt0.lower():
+                    linea_complejo = txt0
+                    break
+
+            cabeceras_csv = [
+                [linea_complejo, "", ""],
+                [titulo_presa, "", ""],
+                ["tagName", "timeStr", "average"],
+            ]
+            nombre_csv = (
+                f"Niveles{nombre_presa}_desde_"
+                f"{fecha_min.strftime('%d_%m_%Y')}_a_{fecha_max.strftime('%d_%m_%Y')}.csv"
+            )
+
+            resultados.append({
+                'presa': nombre_presa,
+                'titulo_presa': titulo_presa,
+                'hoja': nombre_hoja,
+                'nombre_csv': nombre_csv,
+                'cabeceras_csv': cabeceras_csv,
+                'filas_dt': filas_dt,
+                'fecha_min': fecha_min,
+                'fecha_max': fecha_max,
+                'formato_fecha': formato_ref,
+                'evidencia': evidencia,
+                'descartadas': descartadas,
+            })
+    finally:
+        wb.close()
+
+    return resultados
+
+
 class ProcesadorNiveles(QWidget):
     """
     Procesador y consolidador de registros de nivel de embalses (Chanlud, Labrado):
@@ -569,13 +771,50 @@ class ProcesadorNiveles(QWidget):
         super().__init__()
         self.directorio_actual = ""
         self.niveles_consolidados = []
+        self.datos_excel_pendientes = []
+        self.ruta_excel_actual = ""
         self.inicializar_interfaz()
 
     def inicializar_interfaz(self):
         layout = QVBoxLayout()
 
-        # --- Grupo 1: Directorio y Consolidación ---
-        grupo_consolidacion = QGroupBox("1. Directorio y Consolidación de CSVs")
+        # --- Grupo 1: Importación Directa desde Excel (.xlsx) ---
+        grupo_excel = QGroupBox("1. Importación Directa desde Excel (.xlsx — Chanlud / Labrado)")
+        layout_excel = QVBoxLayout()
+
+        fila_dest_excel = QHBoxLayout()
+        fila_dest_excel.addWidget(QLabel("<b>Carpeta respaldo CSV:</b>"))
+        self.txt_dir_respaldo_excel = QLineEdit(DIRECTORIO_RESPALDO_NIVELES_DEFECTO)
+        fila_dest_excel.addWidget(self.txt_dir_respaldo_excel, 1)
+        self.boton_dir_respaldo_excel = QPushButton("Examinar...")
+        self.boton_dir_respaldo_excel.clicked.connect(self.seleccionar_directorio_respaldo_excel)
+        fila_dest_excel.addWidget(self.boton_dir_respaldo_excel)
+        layout_excel.addLayout(fila_dest_excel)
+
+        fila_botones_excel = QHBoxLayout()
+        self.boton_leer_excel = QPushButton("Leer Excel (.xlsx) y Graficar")
+        self.boton_leer_excel.setStyleSheet("font-weight: bold;")
+        self.boton_leer_excel.clicked.connect(self.seleccionar_y_leer_excel)
+        fila_botones_excel.addWidget(self.boton_leer_excel)
+
+        self.boton_respaldar_excel = QPushButton("Respaldar CSV e Integrar en niveles.csv")
+        self.boton_respaldar_excel.setEnabled(False)
+        self.boton_respaldar_excel.setStyleSheet("font-weight: bold; background-color: #2E7D32; color: white;")
+        self.boton_respaldar_excel.clicked.connect(self.respaldar_e_integrar_excel)
+        fila_botones_excel.addWidget(self.boton_respaldar_excel)
+        layout_excel.addLayout(fila_botones_excel)
+
+        self.label_resumen_excel = QLabel(
+            "Seleccione un archivo Excel (.xlsx) de ELECAUSTRO para identificar presas, graficar y decidir si respalda."
+        )
+        self.label_resumen_excel.setWordWrap(True)
+        layout_excel.addWidget(self.label_resumen_excel)
+
+        grupo_excel.setLayout(layout_excel)
+        layout.addWidget(grupo_excel)
+
+        # --- Grupo 2: Directorio y Consolidación ---
+        grupo_consolidacion = QGroupBox("2. Directorio y Consolidación de CSVs")
         layout_cons = QVBoxLayout()
 
         self.label_directorio = QLabel("<b>Directorio de trabajo:</b> (No seleccionado)")
@@ -586,15 +825,21 @@ class ProcesadorNiveles(QWidget):
         self.label_estado.setWordWrap(True)
         layout_cons.addWidget(self.label_estado)
 
+        fila_botones_cons = QHBoxLayout()
         self.boton_seleccionar = QPushButton("Seleccionar Directorio y Consolidar")
         self.boton_seleccionar.clicked.connect(self.seleccionar_directorio)
-        layout_cons.addWidget(self.boton_seleccionar)
+        fila_botones_cons.addWidget(self.boton_seleccionar)
+
+        self.boton_editar_grafico = QPushButton("Abrir Gráfico Interactivo (Eliminar Puntos)")
+        self.boton_editar_grafico.clicked.connect(self.abrir_editor_grafico_actual)
+        fila_botones_cons.addWidget(self.boton_editar_grafico)
+        layout_cons.addLayout(fila_botones_cons)
 
         grupo_consolidacion.setLayout(layout_cons)
         layout.addWidget(grupo_consolidacion)
 
-        # --- Grupo 2: Seccionar Niveles y Exportación DXF ---
-        grupo_corte = QGroupBox("2. Seccionar Niveles del Embalse / Exportación DXF")
+        # --- Grupo 3: Seccionar Niveles y Exportación DXF ---
+        grupo_corte = QGroupBox("3. Seccionar Niveles del Embalse / Exportación DXF")
         layout_corte = QGridLayout()
 
         # Widgets de selección temporal
@@ -653,7 +898,245 @@ class ProcesadorNiveles(QWidget):
 
         self.setLayout(layout)
         self.setWindowTitle("Procesador y Seccionador de Niveles de Embalse - RSA")
-        self.resize(620, 320)
+        self.resize(700, 460)
+
+    def seleccionar_directorio_respaldo_excel(self):
+        dir_ini = self.txt_dir_respaldo_excel.text().strip()
+        if not os.path.isdir(dir_ini):
+            dir_ini = ""
+        d = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta raíz 'niveles csv'", dir_ini)
+        if d:
+            self.txt_dir_respaldo_excel.setText(os.path.normpath(d))
+
+    def _archivo_ya_integrado(self, dir_presa, nombre_csv):
+        """Retorna True si `nombre_csv` ya figura en `<dir_presa>/archivos.csv`."""
+        ruta_arch = os.path.join(dir_presa, 'archivos.csv')
+        if not os.path.isfile(ruta_arch):
+            return False
+        filas = lectura_archivo(ruta_arch) or []
+        objetivo = str(nombre_csv).strip().lower()
+        for fila in filas:
+            if fila and str(fila[0]).strip().lower() == objetivo:
+                return True
+        return False
+
+    def seleccionar_y_leer_excel(self):
+        dir_ini = self.txt_dir_respaldo_excel.text().strip()
+        if os.path.isdir(dir_ini):
+            dir_ini = os.path.dirname(dir_ini)
+        else:
+            dir_ini = ""
+
+        ruta_xlsx, _ = QFileDialog.getOpenFileName(
+            self,
+            "Seleccionar archivo Excel de niveles de embalses",
+            dir_ini,
+            "Archivos Excel (*.xlsx *.xlsm);;Todos los archivos (*.*)",
+        )
+        if not ruta_xlsx:
+            return
+
+        self.label_resumen_excel.setText("Leyendo archivo Excel y analizando hojas...")
+        self.boton_respaldar_excel.setEnabled(False)
+        QApplication.processEvents()
+
+        try:
+            datos_presas = leer_excel_niveles_embalses(ruta_xlsx)
+        except Exception as exc:
+            self.datos_excel_pendientes = []
+            self.ruta_excel_actual = ""
+            self.label_resumen_excel.setText(f"Error al leer Excel: {exc}")
+            QMessageBox.critical(self, "Error al leer Excel", f"No se pudo leer el archivo Excel:\n\n{exc}")
+            return
+
+        if not datos_presas:
+            self.datos_excel_pendientes = []
+            self.ruta_excel_actual = ""
+            self.label_resumen_excel.setText("No se encontraron hojas con datos válidos de niveles en el Excel.")
+            QMessageBox.warning(self, "Sin datos", "El archivo Excel no contiene hojas con registros válidos de niveles.")
+            return
+
+        raiz_respaldo = self.txt_dir_respaldo_excel.text().strip()
+        pendientes_nuevos = 0
+        for info in datos_presas:
+            dir_presa = os.path.join(raiz_respaldo, info['presa']) if raiz_respaldo else ""
+            ya_int = bool(dir_presa and self._archivo_ya_integrado(dir_presa, info['nombre_csv']))
+            info['ya_integrado'] = ya_int
+            if not ya_int:
+                pendientes_nuevos += 1
+
+        self.datos_excel_pendientes = datos_presas
+        self.ruta_excel_actual = ruta_xlsx
+        self.boton_respaldar_excel.setEnabled(True)
+
+        if pendientes_nuevos == 0:
+            # Todas las presas de este Excel ya están integradas: solo cargar sin modificar nada
+            self.boton_respaldar_excel.setText("Ya integrado — Cargar niveles.csv")
+            for info in datos_presas:
+                dir_presa = os.path.join(raiz_respaldo, info['presa'])
+                ruta_niv = os.path.join(dir_presa, 'niveles.csv')
+                if os.path.isfile(ruta_niv):
+                    self.directorio_actual = dir_presa
+                    self.label_directorio.setText(f"<b>Directorio de trabajo:</b> {dir_presa}")
+                    self.cargar_niveles_desde_csv(ruta_niv)
+            self.label_estado.setText("Archivo Excel ya integrado previamente: serie cargada sin modificaciones.")
+        else:
+            self.boton_respaldar_excel.setText("Respaldar CSV e Integrar en niveles.csv")
+
+        lineas_resumen = [f"<b>Excel leído:</b> {os.path.basename(ruta_xlsx)}"]
+        for info in datos_presas:
+            estado_tag = (
+                "<span style='color:#2E7D32;'><b>[Ya integrado]</b></span>"
+                if info.get('ya_integrado')
+                else "<span style='color:#1565C0;'><b>[Nuevo]</b></span>"
+            )
+            lineas_resumen.append(
+                f"• <b>{info['presa']}</b> {estado_tag} (hoja '{info['hoja']}'): "
+                f"{len(info['filas_dt'])} registros | "
+                f"{info['fecha_min'].strftime('%d/%m/%Y %H:%M')} a {info['fecha_max'].strftime('%d/%m/%Y %H:%M')} | "
+                f"CSV: <code>{info['nombre_csv']}</code>"
+            )
+        self.label_resumen_excel.setText("<br>".join(lineas_resumen))
+        self.graficar_preview_excel(datos_presas, os.path.basename(ruta_xlsx))
+
+    def graficar_preview_excel(self, datos_presas, nombre_excel):
+        n = len(datos_presas)
+        if n == 0:
+            return
+        fig, ejes = plt.subplots(n, 1, figsize=(11, 3.8 * n), sharex=False)
+        if n == 1:
+            ejes = [ejes]
+
+        colores = ['#1565C0', '#2E7D32', '#6A1B9A', '#D84315']
+        for idx, (ax, info) in enumerate(zip(ejes, datos_presas)):
+            fechas = [f[1] for f in info['filas_dt']]
+            valores = [f[2] for f in info['filas_dt']]
+            ax.plot(fechas, valores, linestyle='-', linewidth=1.3, color=colores[idx % len(colores)])
+            ax.set_title(
+                f"{info['titulo_presa']} ({info['presa']}) — "
+                f"{info['fecha_min'].strftime('%d/%m/%Y')} a {info['fecha_max'].strftime('%d/%m/%Y')} "
+                f"({len(valores)} lecturas)",
+                fontsize=10,
+                fontweight='bold',
+            )
+            ax.set_ylabel("Nivel [m]")
+            ax.grid(True, linestyle='--', alpha=0.6)
+            ax.xaxis.set_major_formatter(DateFormatter("%d/%m/%Y"))
+            for lbl in ax.get_xticklabels():
+                lbl.set_rotation(30)
+                lbl.set_ha('right')
+
+        fig.suptitle(f"Previsualización Excel: {nombre_excel}", fontsize=11, fontweight='bold')
+        fig.tight_layout()
+        plt.show()
+
+    def respaldar_e_integrar_excel(self):
+        if not self.datos_excel_pendientes:
+            QMessageBox.warning(self, "Sin datos de Excel", "Primero lea un archivo Excel (.xlsx).")
+            return
+
+        raiz_respaldo = self.txt_dir_respaldo_excel.text().strip()
+        if not raiz_respaldo:
+            QMessageBox.warning(self, "Carpeta requerida", "Indique la carpeta raíz de respaldo 'niveles csv'.")
+            return
+
+        # Filtrar presas cuyo CSV aún NO esté integrado en archivos.csv
+        presas_nuevas = []
+        presas_existentes = []
+        for info in self.datos_excel_pendientes:
+            dir_presa = os.path.join(raiz_respaldo, info['presa'])
+            if self._archivo_ya_integrado(dir_presa, info['nombre_csv']):
+                presas_existentes.append((info, dir_presa))
+            else:
+                presas_nuevas.append((info, dir_presa))
+
+        if not presas_nuevas:
+            # Ya estaba todo integrado: solo cargar sin modificar nada
+            for _info, dir_presa in presas_existentes:
+                ruta_niv = os.path.join(dir_presa, 'niveles.csv')
+                if os.path.isfile(ruta_niv):
+                    self.directorio_actual = dir_presa
+                    self.label_directorio.setText(f"<b>Directorio de trabajo:</b> {dir_presa}")
+                    self.cargar_niveles_desde_csv(ruta_niv)
+            self.label_estado.setText(
+                f"Todos los archivos del Excel ya estaban integrados. Serie cargada ({len(self.niveles_consolidados)} registros)."
+            )
+            QMessageBox.information(
+                self,
+                "Ya integrado",
+                "Todos los archivos de este Excel ya figuran en archivos.csv.\n"
+                "Se cargó únicamente el niveles.csv existente sin modificar ningún archivo.",
+            )
+            return
+
+        # Ventana emergente de confirmación explícita mostrando todas las rutas exactas
+        detalle_lineas = []
+        for info, dir_presa in presas_nuevas:
+            ruta_csv = os.path.join(dir_presa, info['nombre_csv'])
+            detalle_lineas.append(
+                f"• {info['presa']} ({len(info['filas_dt'])} registros) [NUEVO]:\n"
+                f"    Respaldo: {ruta_csv}\n"
+                f"    Integrar en: {os.path.join(dir_presa, 'niveles.csv')}\n"
+                f"    Registrar en: {os.path.join(dir_presa, 'archivos.csv')}"
+            )
+        for info, _dir_presa in presas_existentes:
+            detalle_lineas.append(f"• {info['presa']}: {info['nombre_csv']} (ya integrado — se omitirá)")
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Question)
+        msg.setWindowTitle("Confirmar respaldo e integración de niveles")
+        msg.setText(
+            f"Se respaldarán los CSV nuevos desde '{os.path.basename(self.ruta_excel_actual)}' "
+            f"y se integrarán en los archivos maestros niveles.csv y archivos.csv:"
+        )
+        msg.setInformativeText("\n\n".join(detalle_lineas) + "\n\n¿Desea continuar?")
+        btn_si = msg.addButton("Sí, respaldar e integrar", QMessageBox.AcceptRole)
+        btn_no = msg.addButton("Cancelar", QMessageBox.RejectRole)
+        msg.setDefaultButton(btn_no)
+        msg.exec_()
+        if msg.clickedButton() != btn_si:
+            return
+
+        resumen_ok = []
+        errores = []
+        ultimo_dir_presa = ""
+        for info, dir_presa in presas_nuevas:
+            try:
+                os.makedirs(dir_presa, exist_ok=True)
+                ruta_csv_respaldo = os.path.join(dir_presa, info['nombre_csv'])
+
+                # Guardar respaldo CSV con las 3 cabeceras estándar y formato dd/mm/AAAA HH:MM:SS
+                filas_salida = list(info['cabeceras_csv'])
+                for tag_txt, dt_val, nivel_val in info['filas_dt']:
+                    filas_salida.append([
+                        tag_txt,
+                        dt_val.strftime("%d/%m/%Y %H:%M:%S"),
+                        f"{float(nivel_val):.6f}".rstrip('0').rstrip('.'),
+                    ])
+                escritura_archivo(ruta_csv_respaldo, filas_salida)
+
+                # Reutilizar la consolidación oficial: integra en niveles.csv y registra en archivos.csv
+                self.directorio_actual = dir_presa
+                self.label_directorio.setText(f"<b>Directorio de trabajo:</b> {dir_presa}")
+                self.procesar_archivos(dir_presa, mostrar_grafico=False)
+                ultimo_dir_presa = dir_presa
+                resumen_ok.append(
+                    f"✓ {info['presa']}: {info['nombre_csv']} respaldado e integrado "
+                    f"({len(self.niveles_consolidados)} registros totales en niveles.csv)"
+                )
+            except Exception as exc:
+                errores.append(f"✗ {info['presa']}: {exc}")
+
+        texto_final = "\n".join(resumen_ok + errores)
+        if errores:
+            QMessageBox.warning(self, "Respaldo finalizado con avisos", texto_final)
+        else:
+            self.label_estado.setText(
+                f"Excel respaldado e integrado correctamente ({len(resumen_ok)} presa(s))."
+            )
+            QMessageBox.information(self, "Respaldo e integración completados", texto_final)
+            if ultimo_dir_presa:
+                self.actualizar_controles_corte()
 
     def seleccionar_directorio(self):
         directorio = QFileDialog.getExistingDirectory(self, "Seleccionar Directorio con Archivos CSV")
@@ -891,7 +1374,7 @@ class ProcesadorNiveles(QWidget):
 
         return depurada
 
-    def procesar_archivos(self, directorio):
+    def procesar_archivos(self, directorio, mostrar_grafico=True):
         archivo_niveles = os.path.join(directorio, 'niveles.csv')
         archivo_archivos = os.path.join(directorio, 'archivos.csv')
         archivo_no_interpretados = os.path.join(directorio, 'niveles_no_interpretados.csv')
@@ -927,14 +1410,25 @@ class ProcesadorNiveles(QWidget):
             if fila and len(fila) >= 1:
                 ya_procesados.add(str(fila[0]).strip())
 
+        # Verificar rápidamente si hay algún CSV nuevo antes de releer o reescribir niveles.csv
+        archivos_csv_nuevos_candidatos = [
+            nombre for nombre in sorted(os.listdir(directorio))
+            if nombre.lower().endswith('.csv')
+            and nombre not in ('niveles.csv', 'archivos.csv', 'niveles_no_interpretados.csv')
+            and nombre not in ya_procesados
+        ]
+        if not archivos_csv_nuevos_candidatos and os.path.isfile(archivo_niveles):
+            self.cargar_niveles_desde_csv(archivo_niveles)
+            self.label_estado.setText(
+                f"Todos los archivos ya estaban integrados.\n"
+                f"Serie cargada sin modificaciones ({len(self.niveles_consolidados)} registros)."
+            )
+            if mostrar_grafico and self.niveles_consolidados:
+                self.graficar_niveles(self.niveles_consolidados, "%d/%m/%Y %H:%M:%S")
+            return
+
         nuevos_archivos = []
-        for nombre in sorted(os.listdir(directorio)):
-            if not nombre.lower().endswith('.csv'):
-                continue
-            if nombre in ('niveles.csv', 'archivos.csv', 'niveles_no_interpretados.csv'):
-                continue
-            if nombre in ya_procesados:
-                continue
+        for nombre in archivos_csv_nuevos_candidatos:
 
             ruta_csv = os.path.join(directorio, nombre)
             print(f"Procesando: {ruta_csv}")
@@ -1016,7 +1510,8 @@ class ProcesadorNiveles(QWidget):
         self.niveles_consolidados = [list(f) for f in niveles_depurados]
         self.actualizar_controles_corte()
 
-        self.graficar_niveles(niveles_depurados, "%d/%m/%Y %H:%M:%S")
+        if mostrar_grafico:
+            self.graficar_niveles(niveles_depurados, "%d/%m/%Y %H:%M:%S")
 
     def cargar_niveles_desde_csv(self, ruta_csv):
         """
@@ -1523,26 +2018,273 @@ class ProcesadorNiveles(QWidget):
         with open(ruta_dxf, "w", encoding="ascii", errors="replace") as archivo:
             archivo.write("\n".join(contenido) + "\n")
 
+    def abrir_editor_grafico_actual(self):
+        """Abre el editor gráfico interactivo sobre la serie actualmente cargada."""
+        if not self.niveles_consolidados:
+            QMessageBox.warning(
+                self,
+                "Sin serie cargada",
+                "Primero seleccione un directorio con niveles.csv o integre un archivo Excel.",
+            )
+            return
+        self.graficar_niveles(self.niveles_consolidados, "%d/%m/%Y %H:%M:%S")
+
     def graficar_niveles(self, niveles, formato_fecha):
-        try:
-            fechas = [datetime.strptime(fila[1], formato_fecha) for fila in niveles]
-            valores = [float(fila[2]) for fila in niveles]
-        except Exception as ex:
-            print(f"Error preparando datos para grafico: {ex}")
+        if not niveles:
+            return
+        ruta_niveles = os.path.join(self.directorio_actual, 'niveles.csv') if self.directorio_actual else ""
+        dlg = VentanaEditorGraficoNiveles(
+            filas_niveles=niveles,
+            formato_fecha=formato_fecha,
+            ruta_niveles_csv=ruta_niveles,
+            parent=self,
+        )
+        if dlg.exec_() == QDialog.Accepted and dlg.filas_actualizadas is not None:
+            self.niveles_consolidados = [list(f) for f in dlg.filas_actualizadas]
+            self.actualizar_controles_corte()
+            self.label_estado.setText(
+                f"Serie depurada manualmente y guardada en niveles.csv.\n"
+                f"Total registros actuales: {len(self.niveles_consolidados)} "
+                f"(eliminados en gráfico: {dlg.eliminados_count})"
+            )
+
+
+class VentanaEditorGraficoNiveles(QDialog):
+    """
+    Visor gráfico interactivo para inspeccionar la serie consolidada de niveles
+    y eliminar puntos discordantes haciendo clic directamente sobre el gráfico,
+    con Deshacer, Restaurar y guardado directo en `niveles.csv`.
+    """
+
+    def __init__(self, filas_niveles, formato_fecha, ruta_niveles_csv="", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Gráfico Interactivo de Niveles — Eliminación de Puntos Discordantes")
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
+        self.resize(1120, 680)
+
+        self.formato_fecha = formato_fecha
+        self.ruta_niveles_csv = ruta_niveles_csv
+        self.filas_actualizadas = None
+        self.eliminados_count = 0
+
+        # Parsear filas originales válidas
+        self.filas_orig = []
+        self.fechas_dt = []
+        self.fechas_num = []
+        self.valores = []
+        for fila in filas_niveles:
+            try:
+                dt = fila[1] if isinstance(fila[1], datetime) else datetime.strptime(str(fila[1]).strip(), formato_fecha)
+                val = float(fila[2])
+                self.filas_orig.append(list(fila))
+                self.fechas_dt.append(dt)
+                self.fechas_num.append(float(date2num(dt)))
+                self.valores.append(val)
+            except Exception:
+                continue
+
+        self.indices_eliminados = set()
+        self.historial_eliminados = []
+        self._construir_ui()
+        self._redibujar(preservar_zoom=False)
+
+    def _construir_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+
+        barra = QHBoxLayout()
+        self.btn_modo_eliminar = QPushButton("Modo Eliminar Punto: ACTIVO (clic izq.)")
+        self.btn_modo_eliminar.setCheckable(True)
+        self.btn_modo_eliminar.setChecked(True)
+        self.btn_modo_eliminar.setStyleSheet("font-weight: bold; background-color: #C62828; color: white; padding: 5px 10px;")
+        self.btn_modo_eliminar.toggled.connect(self._al_cambiar_modo)
+        barra.addWidget(self.btn_modo_eliminar)
+
+        self.btn_deshacer = QPushButton("Deshacer último")
+        self.btn_deshacer.setEnabled(False)
+        self.btn_deshacer.clicked.connect(self._deshacer_ultimo)
+        barra.addWidget(self.btn_deshacer)
+
+        self.btn_restaurar = QPushButton("Restaurar todos")
+        self.btn_restaurar.setEnabled(False)
+        self.btn_restaurar.clicked.connect(self._restaurar_todos)
+        barra.addWidget(self.btn_restaurar)
+
+        barra.addStretch(1)
+
+        self.lbl_info = QLabel("")
+        self.lbl_info.setStyleSheet("font-weight: bold; color: #1a252f;")
+        barra.addWidget(self.lbl_info)
+        lay.addLayout(barra)
+
+        self.figura = Figure(figsize=(10, 6), dpi=100)
+        self.canvas = FigureCanvas(self.figura)
+        self.ax = self.figura.add_subplot(111)
+        self.toolbar = NavigationToolbar(self.canvas, self)
+        lay.addWidget(self.toolbar)
+        lay.addWidget(self.canvas, 1)
+
+        self.canvas.mpl_connect('button_press_event', self._al_hacer_clic)
+
+        pie = QHBoxLayout()
+        lbl_ayuda = QLabel(
+            "Tip: Use la lupa para acercar una zona; luego desactive la lupa y haga clic sobre el punto discordante "
+            "para marcarlo en rojo (clic nuevamente sobre el punto rojo lo restaura)."
+        )
+        lbl_ayuda.setStyleSheet("color: #455A64; font-size: 9pt;")
+        pie.addWidget(lbl_ayuda, 1)
+
+        self.btn_guardar = QPushButton("Guardar cambios en niveles.csv")
+        self.btn_guardar.setEnabled(False)
+        self.btn_guardar.setStyleSheet("font-weight: bold; background-color: #2E7D32; color: white; padding: 6px 14px;")
+        self.btn_guardar.clicked.connect(self._guardar_cambios)
+        pie.addWidget(self.btn_guardar)
+
+        btn_cerrar = QPushButton("Cerrar")
+        btn_cerrar.setStyleSheet("padding: 6px 14px;")
+        btn_cerrar.clicked.connect(self.reject)
+        pie.addWidget(btn_cerrar)
+        lay.addLayout(pie)
+
+    def _al_cambiar_modo(self, activo):
+        if activo:
+            self.btn_modo_eliminar.setText("Modo Eliminar Punto: ACTIVO (clic izq.)")
+            self.btn_modo_eliminar.setStyleSheet("font-weight: bold; background-color: #C62828; color: white; padding: 5px 10px;")
+        else:
+            self.btn_modo_eliminar.setText("Modo Eliminar Punto: INACTIVO")
+            self.btn_modo_eliminar.setStyleSheet("padding: 5px 10px;")
+
+    def _redibujar(self, preservar_zoom=True):
+        xlim = self.ax.get_xlim() if preservar_zoom else None
+        ylim = self.ax.get_ylim() if preservar_zoom else None
+
+        self.ax.clear()
+        fechas_ok = [self.fechas_dt[i] for i in range(len(self.fechas_dt)) if i not in self.indices_eliminados]
+        vals_ok = [self.valores[i] for i in range(len(self.valores)) if i not in self.indices_eliminados]
+
+        self.ax.plot(fechas_ok, vals_ok, marker='o', markersize=2.8, linestyle='-', color='#1f77b4', lw=1.2, label='Serie depurada')
+
+        if self.indices_eliminados:
+            fechas_del = [self.fechas_dt[i] for i in sorted(self.indices_eliminados)]
+            vals_del = [self.valores[i] for i in sorted(self.indices_eliminados)]
+            self.ax.scatter(fechas_del, vals_del, marker='x', s=55, color='#d32f2f', linewidths=1.8, zorder=6, label='Marcados para eliminar')
+
+        self.ax.set_xlabel('Fecha y Hora')
+        self.ax.set_ylabel('Nivel de la Presa (m s.n.m.)')
+        self.ax.set_title('Niveles del Embalse — Clic en un punto para eliminar / restaurar')
+        self.ax.grid(True, linestyle='--', alpha=0.6)
+        self.ax.xaxis.set_major_formatter(DateFormatter("%d/%m/%Y %H:%M"))
+        for lbl in self.ax.get_xticklabels():
+            lbl.set_rotation(30)
+            lbl.set_ha('right')
+        self.ax.legend(loc='upper right', fontsize=8.5)
+
+        if preservar_zoom and xlim is not None and ylim is not None:
+            self.ax.set_xlim(xlim)
+            self.ax.set_ylim(ylim)
+
+        self.figura.tight_layout()
+        self.canvas.draw_idle()
+
+        n_del = len(self.indices_eliminados)
+        self.lbl_info.setText(f"Total: {len(self.filas_orig)} | Activos: {len(self.filas_orig) - n_del} | Eliminados: {n_del}")
+        self.btn_deshacer.setEnabled(len(self.historial_eliminados) > 0)
+        self.btn_restaurar.setEnabled(n_del > 0)
+        self.btn_guardar.setEnabled(n_del > 0 and bool(self.ruta_niveles_csv))
+
+    def _al_hacer_clic(self, event):
+        if event.inaxes != self.ax or event.button != 1:
+            return
+        if not self.btn_modo_eliminar.isChecked():
+            return
+        # No interferir si Zoom o Pan de la barra están activos
+        if getattr(self.toolbar, 'mode', ''):
+            return
+        if event.x is None or event.y is None or not self.fechas_num:
             return
 
-        plt.figure(figsize=(10, 6))
-        plt.plot(fechas, valores, marker='o', markersize=3, linestyle='-', color='#1f77b4', lw=1.2)
-        plt.xlabel('Fecha y Hora')
-        plt.ylabel('Nivel de la Presa (m s.n.m.)')
-        plt.title('Niveles del Embalse a lo Largo del Tiempo')
-        plt.xticks(rotation=45)
-        plt.grid(True, linestyle='--', alpha=0.6)
+        # Buscar el punto más cercano en coordenadas de pantalla (píxeles) dentro del rango visible
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        mejor_idx = None
+        mejor_dist2 = 16.0 * 16.0  # Radio de 16 píxeles
+        trans = self.ax.transData.transform
 
-        date_format = DateFormatter("%d/%m/%Y %H:%M")
-        plt.gca().xaxis.set_major_formatter(date_format)
-        plt.tight_layout()
-        plt.show()
+        for i in range(len(self.fechas_num)):
+            xn = self.fechas_num[i]
+            yn = self.valores[i]
+            if xn < x0 or xn > x1 or yn < y0 or yn > y1:
+                continue
+            px, py = trans((xn, yn))
+            d2 = (px - event.x) ** 2 + (py - event.y) ** 2
+            if d2 < mejor_dist2:
+                mejor_dist2 = d2
+                mejor_idx = i
+
+        if mejor_idx is None:
+            return
+
+        if mejor_idx in self.indices_eliminados:
+            self.indices_eliminados.remove(mejor_idx)
+            if mejor_idx in self.historial_eliminados:
+                self.historial_eliminados.remove(mejor_idx)
+        else:
+            self.indices_eliminados.add(mejor_idx)
+            self.historial_eliminados.append(mejor_idx)
+
+        self._redibujar(preservar_zoom=True)
+
+    def _deshacer_ultimo(self):
+        if not self.historial_eliminados:
+            return
+        ult = self.historial_eliminados.pop()
+        self.indices_eliminados.discard(ult)
+        self._redibujar(preservar_zoom=True)
+
+    def _restaurar_todos(self):
+        self.indices_eliminados.clear()
+        self.historial_eliminados.clear()
+        self._redibujar(preservar_zoom=True)
+
+    def _guardar_cambios(self):
+        if not self.indices_eliminados or not self.ruta_niveles_csv:
+            return
+        n_del = len(self.indices_eliminados)
+        resp = QMessageBox.question(
+            self,
+            "Confirmar guardado",
+            f"Se eliminarán permanentemente {n_del} punto(s) discordante(s) y se actualizará:\n"
+            f"{self.ruta_niveles_csv}\n\n¿Desea guardar los cambios?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if resp != QMessageBox.Yes:
+            return
+
+        filas_finales = []
+        for i, fila in enumerate(self.filas_orig):
+            if i in self.indices_eliminados:
+                continue
+            nueva = list(fila)
+            nueva[1] = self.fechas_dt[i].strftime("%d/%m/%Y %H:%M:%S")
+            nueva[2] = f"{self.valores[i]:.6f}".rstrip('0').rstrip('.')
+            filas_finales.append(nueva)
+
+        cabecera_niveles = [
+            ["# Archivo consolidado de niveles de embalse"],
+            ["# Formato: identificador, fecha(dd/mm/AAAA HH:MM:SS), valor_nivel(m), ..."],
+            ["# Generado por ProcesadorNiveles - RSA"],
+        ]
+        escritura_archivo(self.ruta_niveles_csv, cabecera_niveles + filas_finales)
+        self.filas_actualizadas = filas_finales
+        self.eliminados_count = n_del
+        self.accept()
 
 
 if __name__ == '__main__':

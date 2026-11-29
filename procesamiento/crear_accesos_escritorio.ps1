@@ -130,6 +130,47 @@ Crear-AccesoDirecto `
     -Descripcion "Abre la carpeta raiz del modulo procesamiento" `
     -Icono $IconoDir
 
+# Acceso directo a Migrador HIDROPAUTE (si existe en el repositorio)
+$BatHidropaute = Join-Path $DirRepo "hidropaute\migrador_hidropaute.bat"
+if (Test-Path $BatHidropaute) {
+    Crear-AccesoDirecto `
+        -RutaLnk (Join-Path $CarpetaAccesos "Migrador HIDROPAUTE.lnk") `
+        -Destino $BatHidropaute `
+        -DirTrabajo (Join-Path $DirRepo "hidropaute") `
+        -Descripcion "Migrador independiente HIDROPAUTE / CELEC hacia HIDROPAUTE\DIA" `
+        -Icono $IconoRSA
+}
+
+# Accesos directos de Modulos Externos
+$DirModExt = Join-Path $DirProc "modulos externos"
+if (Test-Path $DirModExt) {
+    $CarpetaModExt = Join-Path $CarpetaAccesos "Modulos_Externos"
+    if (-not (Test-Path $CarpetaModExt)) {
+        New-Item -ItemType Directory -Path $CarpetaModExt -Force | Out-Null
+    }
+    $MapaModExt = @(
+        @{ Lnk = "Arbol de Directorios.lnk";                 Bat = "Arbol_Directorios.bat";        Desc = "Explorador de arbol de directorios RSA" },
+        @{ Lnk = "Caudales y Filtraciones.lnk";              Bat = "Caudales_Filtraciones.bat";    Desc = "Analisis de caudales y filtraciones" },
+        @{ Lnk = "Consolidacion MSEED (Acelerografos).lnk";  Bat = "Consolidacion_MSEED.bat";      Desc = "Consolidacion MSEED de acelerografos" },
+        @{ Lnk = "Correccion EVT por Reseteo.lnk";           Bat = "Correccion_EVT_Reseteo.bat";   Desc = "Correccion de archivos EVT por reseteo" },
+        @{ Lnk = "Generar Shape.lnk";                        Bat = "Generar_Shape.bat";            Desc = "Generador de shapefiles GIS desde catalogo CSV" },
+        @{ Lnk = "Insercion de Estaciones EVT.lnk";          Bat = "Insercion_Estaciones_EVT.bat"; Desc = "Insercion de disparos EVT de acelerografos" },
+        @{ Lnk = "Niveles de Embalses.lnk";                  Bat = "Niveles_Embalses.bat";         Desc = "Analisis de niveles de embalses" },
+        @{ Lnk = "Vigilante de Caudales.lnk";                Bat = "Vigilante_Caudales.bat";       Desc = "Vigilante en bandeja del sistema para caudales" }
+    )
+    foreach ($item in $MapaModExt) {
+        $rutaBat = Join-Path $DirModExt $item.Bat
+        if (Test-Path $rutaBat) {
+            Crear-AccesoDirecto `
+                -RutaLnk (Join-Path $CarpetaModExt $item.Lnk) `
+                -Destino $rutaBat `
+                -DirTrabajo $DirModExt `
+                -Descripcion $item.Desc `
+                -Icono $IconoRSA
+        }
+    }
+}
+
 # Acceso directo a Spyder solo si esta instalado en el entorno virtual
 if (Test-Path $SpyderExe) {
     Crear-AccesoDirecto `
