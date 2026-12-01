@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VentanaQuickTalkRSA</class>
+ <widget class="QMainWindow" name="VentanaQuickTalkRSA">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1180</width>
+    <height>760</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>QuickTalk RSA Python — Comunicaciones y Utilidades Kinemetrics (Windows 11)</string>
+  </property>
+  <widget class="QWidget" name="widget_central">
+   <layout class="QVBoxLayout" name="layout_principal">
+    <item>
+     <widget class="QGroupBox" name="grupo_conexion">
+      <property name="title">
+       <string>Conexión con Acelerógrafo Kinemetrics (Altus: Etna / K2 / Mt. Whitney / Makalu / QDR)</string>
+      </property>
+      <layout class="QHBoxLayout" name="layout_conexion">
+       <item>
+        <widget class="QLabel" name="lbl_tipo_conexion">
+         <property name="text">
+          <string>Modo:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="cmb_tipo_conexion">
+         <item>
+          <property name="text">
+           <string>Serial (RS-232 / USB)</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>TCP/IP (Serial-Ethernet)</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>Simulador Altus (Offline)</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lbl_puerto">
+         <property name="text">
+          <string>Puerto / IP:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="cmb_puerto">
+         <property name="editable">
+          <bool>true</bool>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>160</width>
+           <height>0</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btn_refrescar_puertos">
+         <property name="text">
+          <string>Refrescar</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lbl_baudios">
+         <property name="text">
+          <string>Baudios / Puerto TCP:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="cmb_baudios">
+         <property name="editable">
+          <bool>true</bool>
+         </property>
+         <item><property name="text"><string>19200</string></property></item>
+         <item><property name="text"><string>38400</string></property></item>
+         <item><property name="text"><string>57600</string></property></item>
+         <item><property name="text"><string>115200</string></property></item>
+         <item><property name="text"><string>9600</string></property></item>
+         <item><property name="text"><string>4001</string></property></item>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btn_conectar">
+         <property name="text">
+          <string>Conectar</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btn_desconectar">
+         <property name="enabled">
+          <bool>false</bool>
+         </property>
+         <property name="text">
+          <string>Desconectar</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lbl_estado_enlace">
+         <property name="text">
+          <string>Desconectado</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btn_ayuda">
+         <property name="toolTip">
+          <string>Abrir el Manual de Uso y guía de funciones (F1)</string>
+         </property>
+         <property name="text">
+          <string>Ayuda (F1)</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QTabWidget" name="tabs_principales">
+      <property name="currentIndex">
+       <number>0</number>
+      </property>
+      <widget class="QWidget" name="tab_estado">
+       <attribute name="title">
+        <string>Estado y Control</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_estado">
+        <item>
+         <widget class="QGroupBox" name="grupo_comandos_rapidos">
+          <property name="title">
+           <string>Acciones Rápidas (Block Mode / Monitor Mode)</string>
+          </property>
+          <layout class="QHBoxLayout" name="layout_acciones_rapidas">
+           <item><widget class="QPushButton" name="btn_consultar_estado"><property name="text"><string>Consultar Estado</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_acq_on"><property name="text"><string>Adquisición ON</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_acq_off"><property name="text"><string>Adquisición OFF</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_sincronizar_hora"><property name="text"><string>Sincronizar Reloj UTC</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_leer_dvm"><property name="text"><string>Voltajes (AQ DVM)</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_prueba_ft"><property name="text"><string>Test Funcional (FT)</string></property></widget></item>
+           <item><widget class="QPushButton" name="btn_prueba_srt"><property name="text"><string>Test Sensor (SRT)</string></property></widget></item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="grupo_telemetria">
+          <property name="title">
+           <string>Estado del Instrumento</string>
+          </property>
+          <layout class="QFormLayout" name="layout_form_estado">
+           <item row="0" column="0"><widget class="QLabel" name="lbl_k_stn"><property name="text"><string>Estación / S/N:</string></property></widget></item>
+           <item row="0" column="1"><widget class="QLabel" name="lbl_val_stn"><property name="text"><string>—</string></property></widget></item>
+           <item row="1" column="0"><widget class="QLabel" name="lbl_k_reloj"><property name="text"><string>Hora del Equipo / Fuente:</string></property></widget></item>
+           <item row="1" column="1"><widget class="QLabel" name="lbl_val_reloj"><property name="text"><string>—</string></property></widget></item>
+           <item row="2" column="0"><widget class="QLabel" name="lbl_k_acq"><property name="text"><string>Adquisición / Hardware:</string></property></widget></item>
+           <item row="2" column="1"><widget class="QLabel" name="lbl_val_acq"><property name="text"><string>—</string></property></widget></item>
+           <item row="3" column="0"><widget class="QLabel" name="lbl_k_bat"><property name="text"><string>Batería:</string></property></widget></item>
+           <item row="3" column="1"><widget class="QLabel" name="lbl_val_bat"><property name="text"><string>—</string></property></widget></item>
+           <item row="4" column="0"><widget class="QLabel" name="lbl_k_discos"><property name="text"><string>Eventos / Espacio Libre:</string></property></widget></item>
+           <item row="4" column="1"><widget class="QLabel" name="lbl_val_discos"><property name="text"><string>—</string></property></widget></item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPlainTextEdit" name="txt_log_estado">
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+          <property name="placeholderText">
+           <string>Registro de respuestas del equipo...</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tab_terminal">
+       <attribute name="title">
+        <string>Terminal Monitor Mode</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_terminal">
+        <item>
+         <widget class="QPlainTextEdit" name="txt_terminal">
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+          <property name="styleSheet">
+           <string>QPlainTextEdit { background-color: #101418; color: #D8F3DC; font-family: Consolas, monospace; font-size: 10pt; }</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_cmd_terminal">
+          <item>
+           <widget class="QLineEdit" name="txt_comando_monitor">
+            <property name="placeholderText">
+             <string>Escriba un comando Monitor Mode (STATUS, DIR, SUMMARY, TIME, AQ DVM, DISPLAY *...) y presione Enter</string>
+            </property>
+           </widget>
+          </item>
+          <item><widget class="QPushButton" name="btn_enviar_cmd"><property name="text"><string>Enviar</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_despertar_monitor"><property name="text"><string>Entrar Monitor (\\\)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_limpiar_terminal"><property name="text"><string>Limpiar</string></property></widget></item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tab_archivos">
+       <attribute name="title">
+        <string>Archivos y Descarga (.EVT)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_archivos">
+        <item>
+         <layout class="QHBoxLayout" name="layout_barra_archivos">
+          <item><widget class="QPushButton" name="btn_listar_archivos"><property name="text"><string>Actualizar Lista (DIR)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_descargar_block"><property name="text"><string>Descargar (Block Mode)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_descargar_xmodem"><property name="text"><string>Descargar (XMODEM-CRC)</string></property></widget></item>
+          <item><widget class="QLabel" name="lbl_carpeta_descarga"><property name="text"><string>Carpeta destino:</string></property></widget></item>
+          <item><widget class="QLineEdit" name="txt_carpeta_descarga"/></item>
+          <item><widget class="QPushButton" name="btn_elegir_carpeta_descarga"><property name="text"><string>Elegir...</string></property></widget></item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="tabla_archivos_remotos">
+          <property name="selectionBehavior">
+           <enum>QAbstractItemView::SelectRows</enum>
+          </property>
+          <column><property name="text"><string>Archivo</string></property></column>
+          <column><property name="text"><string>Tamaño (bytes)</string></property></column>
+          <column><property name="text"><string>Unidad</string></property></column>
+         </widget>
+        </item>
+        <item>
+         <widget class="QProgressBar" name="barra_descarga">
+          <property name="value">
+           <number>0</number>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tab_parametros">
+       <attribute name="title">
+        <string>Parámetros (.PAR)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_par">
+        <item>
+         <layout class="QHBoxLayout" name="layout_botones_par">
+          <item><widget class="QPushButton" name="btn_par_leer_equipo"><property name="text"><string>Leer del Equipo</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_par_abrir_archivo"><property name="text"><string>Abrir .PAR / .EVT...</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_par_guardar_archivo"><property name="text"><string>Guardar .PAR...</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_par_exportar_fpr"><property name="text"><string>Exportar .FPR (KWPARD)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_par_subir_equipo"><property name="text"><string>Enviar al Equipo</string></property></widget></item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_par">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <widget class="QWidget" name="widget_form_par">
+           <layout class="QFormLayout" name="layout_form_par">
+            <item row="0" column="0"><widget class="QLabel" name="lbl_p_stn"><property name="text"><string>Station ID (4 chars):</string></property></widget></item>
+            <item row="0" column="1"><widget class="QLineEdit" name="txt_par_stn"><property name="maxLength"><number>4</number></property></widget></item>
+            <item row="1" column="0"><widget class="QLabel" name="lbl_p_site"><property name="text"><string>Site ID:</string></property></widget></item>
+            <item row="1" column="1"><widget class="QLineEdit" name="txt_par_site"><property name="maxLength"><number>16</number></property></widget></item>
+            <item row="2" column="0"><widget class="QLabel" name="lbl_p_cmnt"><property name="text"><string>Comentario:</string></property></widget></item>
+            <item row="2" column="1"><widget class="QLineEdit" name="txt_par_comentario"><property name="maxLength"><number>32</number></property></widget></item>
+            <item row="3" column="0"><widget class="QLabel" name="lbl_p_sps"><property name="text"><string>Frecuencia (sps):</string></property></widget></item>
+            <item row="3" column="1"><widget class="QSpinBox" name="spn_par_sps"><property name="minimum"><number>10</number></property><property name="maximum"><number>1000</number></property><property name="value"><number>200</number></property></widget></item>
+            <item row="4" column="0"><widget class="QLabel" name="lbl_p_pre"><property name="text"><string>Pre-evento (s):</string></property></widget></item>
+            <item row="4" column="1"><widget class="QSpinBox" name="spn_par_pre"><property name="maximum"><number>300</number></property></widget></item>
+            <item row="5" column="0"><widget class="QLabel" name="lbl_p_post"><property name="text"><string>Post-evento (s):</string></property></widget></item>
+            <item row="5" column="1"><widget class="QSpinBox" name="spn_par_post"><property name="maximum"><number>300</number></property></widget></item>
+            <item row="6" column="0"><widget class="QLabel" name="lbl_p_lat"><property name="text"><string>Latitud (°):</string></property></widget></item>
+            <item row="6" column="1"><widget class="QDoubleSpinBox" name="spn_par_lat"><property name="decimals"><number>5</number></property><property name="minimum"><double>-90.0</double></property><property name="maximum"><double>90.0</double></property></widget></item>
+            <item row="7" column="0"><widget class="QLabel" name="lbl_p_lon"><property name="text"><string>Longitud (°):</string></property></widget></item>
+            <item row="7" column="1"><widget class="QDoubleSpinBox" name="spn_par_lon"><property name="decimals"><number>5</number></property><property name="minimum"><double>-180.0</double></property><property name="maximum"><double>180.0</double></property></widget></item>
+            <item row="8" column="0"><widget class="QLabel" name="lbl_p_elev"><property name="text"><string>Elevación (m):</string></property></widget></item>
+            <item row="8" column="1"><widget class="QSpinBox" name="spn_par_elev"><property name="minimum"><number>-500</number></property><property name="maximum"><number>9000</number></property></widget></item>
+           </layout>
+          </widget>
+          <widget class="QPlainTextEdit" name="txt_vista_fpr">
+           <property name="readOnly">
+            <bool>true</bool>
+           </property>
+           <property name="styleSheet">
+            <string>QPlainTextEdit { font-family: Consolas, monospace; font-size: 9pt; }</string>
+           </property>
+          </widget>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tab_utilidades">
+       <attribute name="title">
+        <string>Utilidades Kinemetrics (EVT / SSA)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_util">
+        <item>
+         <layout class="QHBoxLayout" name="layout_sel_archivo_util">
+          <item><widget class="QLabel" name="lbl_arch_util"><property name="text"><string>Archivo .EVT / .SSA / .PAR:</string></property></widget></item>
+          <item><widget class="QLineEdit" name="txt_archivo_util"/></item>
+          <item><widget class="QPushButton" name="btn_examinar_util"><property name="text"><string>Examinar...</string></property></widget></item>
+         </layout>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_botones_util">
+          <item><widget class="QPushButton" name="btn_util_kwsum"><property name="text"><string>Resumen (KWSUM)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_util_kwtc"><property name="text"><string>Timecode / GPS (KWTC)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_util_kwtrig"><property name="text"><string>Disparo IIR (KWTRIG)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_util_kw2v1"><property name="text"><string>Exportar VOL1 (.V1)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_util_ssa2asc"><property name="text"><string>SSA -&gt; ASCII (.001/.HED)</string></property></widget></item>
+          <item><widget class="QPushButton" name="btn_util_ssa2evt"><property name="text"><string>SSA -&gt; EVT + MiniSEED</string></property></widget></item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QPlainTextEdit" name="txt_salida_util">
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+          <property name="styleSheet">
+           <string>QPlainTextEdit { font-family: Consolas, monospace; font-size: 9pt; }</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="barra_menu">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>1180</width>
+     <height>22</height>
+    </rect>
+   </property>
+   <widget class="QMenu" name="menu_archivo">
+    <property name="title">
+     <string>Archivo</string>
+    </property>
+    <addaction name="accion_salir"/>
+   </widget>
+   <widget class="QMenu" name="menu_ayuda">
+    <property name="title">
+     <string>Ayuda</string>
+    </property>
+    <addaction name="accion_manual_uso"/>
+    <addaction name="accion_acerca_de"/>
+   </widget>
+   <addaction name="menu_archivo"/>
+   <addaction name="menu_ayuda"/>
+  </widget>
+  <widget class="QStatusBar" name="barra_estado"/>
+  <action name="accion_salir">
+   <property name="text">
+    <string>Salir</string>
+   </property>
+  </action>
+  <action name="accion_manual_uso">
+   <property name="text">
+    <string>Manual de Uso</string>
+   </property>
+   <property name="shortcut">
+    <string>F1</string>
+   </property>
+  </action>
+  <action name="accion_acerca_de">
+   <property name="text">
+    <string>Acerca de QuickTalk RSA Python...</string>
+   </property>
+  </action>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

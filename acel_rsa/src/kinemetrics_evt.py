@@ -25,12 +25,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
 from pathlib import Path
-from struct import unpack
-from typing import Dict, List, Optional
+from struct import pack, unpack
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 
 # Constantes verificadas por ingeniería inversa en KW2ASC32.exe y KW2CNTS32.exe
+# y confirmadas contra KWHDRS.H oficial de Kinemetrics (302217-046.zip / KW2ASC.SRC).
 GRAVEDAD_KW_GAL = 981.0           # float32 exacto en KW2CNTS32.exe
 GRAVEDAD_ESTANDAR_GAL = 980.665   # Gravedad estándar internacional (cm/s^2)
 GRAVEDAD_CUENCA_GAL = 978.2158014 # Gravedad en Cuenca según GRAVEDAD EN CUENCA.txt
@@ -38,13 +39,58 @@ GRAVEDAD_CUENCA_MS2 = 9.782158014
 
 EPOCA_ALTUS = datetime(1980, 1, 1, 0, 0, 0)
 
-# Estructuras binarias verificadas contra KW2ASC32.exe
+# Estructuras binarias exactas de KWHDRS.H (verificadas: K2 = 2040 B, MW = 2736 B)
 TAG_STRUCT = b"cBBBLHHHH"
 FRAME_STRUCT = b"BBHHLHHBBHB13s"
-HEADER_STRUCT1 = b"3sB2H3B3x6Hh2Hh22x3B5x2H4hH2x2h6L16x"        # 0x000..0x07C (124 B)
-HEADER_STRUCT2_1CH = b"lLlL2l12x"                                # 36 B por canal
-HEADER_STRUCT3 = b"3L4H2L4x2H5s33sh2f4h4B2LB17s2B2B6xh22x"       # 156 B (0x9C)
-HEADER_STRUCT4_1CH = b"5sbH5h3H4BHBx8f2B10x"                     # 76 B (0x4C) por canal
+STRUCT_FILE_DESC = b"3sBHH"                                      # 8 B   (0x000..0x008)
+STRUCT_MISC_RO = b"3B3x6HhHHh3h4l"                               # 48 B  (0x008..0x038)
+STRUCT_TIMING_RO = b"3B5x2H4hHh2h2L2L2L4l"                       # 68 B  (0x038..0x07C)
+STRUCT_CHAN_RO_1CH = b"lLlL2lB3x2l"                              # 36 B por canal
+STRUCT_STREAM_RO = b"3L4H3L"                                     # 32 B
+STRUCT_MISC_RW = b"2H5s33sh2f4h4B2LB17s2B"                       # 92 B
+STRUCT_TIMING_RW = b"3B5xh3h4l"                                  # 32 B
+STRUCT_CHAN_RW_1CH = b"5sbH5h3H4BHBx8f2B10x"                     # 76 B por canal
+STRUCT_STREAM_RW_HDR = b"3B2xBh6H2hb2Bbh3HL7sb"                  # 48 B (+ 15*4 K2 ó 21*4 MW)
+STRUCT_VOTER_1 = b"BBh"                                          # 4 B por voter
+STRUCT_MODEM_RW = b"64s16s16s16s16s16s96s3B2bB5h2B2xH46s"        # 308 B
+
+# Alias heredados para compatibilidad
+HEADER_STRUCT1 = b"3sB2H3B3x6Hh2Hh22x3B5x2H4hH2x2h6L16x"
+HEADER_STRUCT2_1CH = b"lLlL2l12x"
+HEADER_STRUCT3 = b"3L4H2L4x2H5s33sh2f4h4B2LB17s2B2B6xh22x"
+HEADER_STRUCT4_1CH = STRUCT_CHAN_RW_1CH
+
+FUENTES_RELOJ_ALTUS = {
+    0: "RTC (cold start)",
+    1: "Keyboard",
+    2: "External ref. pulse",
+    3: "Internal GPS",
+}
+
+FUENTES_REINICIO_ALTUS = {
+    0: "Unknown",
+    1: "Power switch",
+    2: "User command",
+    3: "Software watchdog",
+    4: "DSP failure",
+    5: "Battery failure",
+    6: "Memory error",
+}
+
+RANGOS_EPISENSOR = {
+    1: "4g",
+    2: "2g",
+    3: "1g",
+    4: "1/2g",
+    5: "1/4g",
+    6: "1/10g (FBA)",
+}
+
+FILTROS_IIR_TRIGGER = {
+    0: "A (0.1 - 12.5 Hz)",
+    1: "B (0.1 - 12.5 Hz CSM)",
+    2: "C (1.0 - 25.0 Hz)",
+}
 
 # Límites de frameSize de KW2ASC32.exe (0x412017..0x412022)
 MIN_FRAME_DATA_BYTES = 2
@@ -79,6 +125,27 @@ SENSORES_KINEMETRICS = {
 
 
 @dataclass
+class InfoFrameEVT:
+    """Metadatos y timecode de un frame individual dentro de un archivo .EVT."""
+    indice_frame: int               # 1-based
+    secuencia: int = 0              # 0..9 (décimas de segundo)
+    tipo_frame: int = 0
+    tiempo_frame: datetime = field(default_factory=lambda: EPOCA_ALTUS)
+    tiempo_seg_1980: int = 0
+    frecuencia_muestreo: int = 0
+    num_canales: int = 0
+    tamano_datos_bytes: int = 0
+    num_scans: int = 0
+    bytes_muestra: int = 3
+    frame_status: int = 0
+    comprimido: bool = False
+    checksum_tag: int = 0
+    checksum_calculado: int = 0
+    checksum_ok: bool = True
+    timecode_bytes: bytes = b""
+
+
+@dataclass
 class InfoCanalEVT:
     """Metadatos y serie temporal de un canal grabado en un archivo .EVT."""
     numero_canal: int               # 1-based (1..18)
@@ -104,6 +171,18 @@ class InfoCanalEVT:
     min_peak_muestra: int = 0
     media_cuentas: int = 0
     offset_adq_cuentas: int = 0
+    sensed_range: int = 0
+    sensor_serial: int = 0
+    invertido: bool = False
+    trigger_type: int = 0           # 0=Threshold, 1=STA/LTA
+    iir_filter: int = 1             # 0=A, 1=B, 2=C
+    sta_seg: float = 1.0
+    lta_seg: float = 60.0
+    sta_lta_ratio: float = 4.0
+    sta_lta_percent: int = 40
+    trigger_threshold: float = 0.0
+    detrigger_threshold: float = 0.0
+    alarm_threshold: float = 0.0
     cuentas_crudas: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.int32))
 
     def factor_cuentas_a_voltios(self, bits_ad: int = 24) -> float:
@@ -209,6 +288,42 @@ class RegistroEVT:
     motor_lectura: str = "kw_re"
     advertencias: List[str] = field(default_factory=list)
     canales: Dict[int, InfoCanalEVT] = field(default_factory=dict)
+    # Campos ampliados desde KWHDRS.H (versiones K2/Etna/MW/ROCK)
+    endian: str = ">"
+    checksum_header_tag: int = 0
+    checksum_header_calc: int = 0
+    checksum_header_ok: bool = True
+    sys_version: str = "0.00"
+    boot_version: str = "0.00"
+    app_version: str = "0.00"
+    dsp_version: str = "0.00"
+    restart_source: int = 0
+    clock_source: int = 0
+    gps_status_raw: int = 0
+    gps_soh: int = 0
+    gps_lock_fail_count: int = 0
+    gps_update_rtc_count: int = 0
+    acq_delay_ms: int = 0
+    gps_last_drift_ms: Tuple[int, int] = (0, 0)
+    gps_last_turnon: Tuple[datetime, datetime] = (EPOCA_ALTUS, EPOCA_ALTUS)
+    gps_last_update: Tuple[datetime, datetime] = (EPOCA_ALTUS, EPOCA_ALTUS)
+    gps_last_lock: Tuple[datetime, datetime] = (EPOCA_ALTUS, EPOCA_ALTUS)
+    local_offset: int = 0
+    stream_flags: int = 0
+    es_functional_test: bool = False
+    es_srt: bool = False
+    es_trigger_data: bool = False
+    nscans_hdr: int = 0
+    trigger_bitmap: int = 0
+    user_codes: Tuple[int, int, int, int] = (0, 0, 0, 0)
+    min_battery_v: float = 12.0
+    apw_seg: int = 0
+    votes_to_trigger: int = 0
+    votes_to_detrigger: int = 0
+    filter_type: int = 0
+    auto_ft: bool = False
+    frames_info: List[InfoFrameEVT] = field(default_factory=list)
+    cabecera_cruda: bytes = b""
 
     @property
     def num_muestras(self) -> int:
@@ -327,8 +442,13 @@ def leer_evt(ruta_archivo: str | Path, motor: str = "kw_re") -> RegistroEVT:
     return _leer_evt_kw_re(ruta)
 
 
+def calcular_checksum_tag(datos: bytes) -> int:
+    """Checksum oficial Altus de 16 bits (suma de bytes sin signo mod 65536)."""
+    return sum(datos) & 0xFFFF
+
+
 def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
-    """Implementación fiel al desensamblado x86 de KW2ASC32.exe."""
+    """Implementación fiel a KW2ASC32.exe y KWHDRS.H oficial de Kinemetrics."""
     advertencias: List[str] = []
 
     with ruta.open("rb") as fp:
@@ -343,6 +463,7 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
         tag_vals = unpack(endian_b + TAG_STRUCT, tag_bytes)
         longitud_header = int(tag_vals[5])
         data_length_tag = int(tag_vals[6])
+        checksum_hdr_tag = int(tag_vals[8])
 
         # KW2ASC32 @ 0x4103be..0x4103dc: valida dataLength==0 y length in (0x7F8=2040, 0xAB0=2736)
         if data_length_tag != 0 or longitud_header not in (2040, 2736):
@@ -359,64 +480,132 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
         if len(head_buff) < longitud_header:
             raise ValueError(f"Cabecera EVT incompleta ({len(head_buff)}/{longitud_header} bytes).")
 
-        # Offsets verificados en KW2ASC32.exe (0x411cc8 vs 0x411d23):
-        # 12 ch: struct1=0x000..0x07C, struct2=0x07C..0x22C (12*36), struct3=0x22C..0x2C8, struct4=0x2C8..0x658 (12*76)
-        # 18 ch: struct1=0x000..0x07C, struct2=0x07C..0x304 (18*36), struct3=0x304..0x3A0, struct4=0x3A0..0x8F8 (18*76)
-        off_s2 = 0x7C
-        off_s3 = off_s2 + (n_slots_ch * 36)
-        off_s4 = off_s3 + 0x9C  # 156 bytes
+        checksum_hdr_calc = calcular_checksum_tag(head_buff)
+        checksum_hdr_ok = checksum_hdr_calc == checksum_hdr_tag
 
-        v1 = unpack(endian_b + HEADER_STRUCT1, head_buff[0:off_s2])
-        v2 = unpack(endian_b + (HEADER_STRUCT2_1CH * n_slots_ch), head_buff[off_s2:off_s3])
-        v3 = unpack(endian_b + HEADER_STRUCT3, head_buff[off_s3:off_s4])
-        v4 = unpack(endian_b + (HEADER_STRUCT4_1CH * n_slots_ch), head_buff[off_s4:off_s4 + n_slots_ch * 76])
+        # Offsets exactos de KWHDRS.H (verificados: K2=2040 B, MW=2736 B):
+        # 0x000..0x008: File Descriptor (8 B)
+        # 0x008..0x038: MISC_RO_PARMS (48 B)
+        # 0x038..0x07C: TIMING_RO_PARMS (68 B)
+        # 0x07C..+n*36: CHANNEL_RO_PARMS[n] (36 B c/u, indexado por canal grabado idx_dato)
+        # +0..+32:      STREAM_RO_PARMS (32 B)
+        # +32..+124:    MISC_RW_PARMS (92 B)
+        # +124..+156:   TIMING_RW_PARMS (32 B)
+        # +156..+n*76:  CHANNEL_RW_PARMS[n] (76 B c/u, indexado por canal físico idx0)
+        # +..+48+v*4:   STREAM_RW_PARMS (108 B K2 / 132 B MW)
+        # +..+308:      MODEM_RW_PARMS (308 B)
+        fd = unpack(endian_b + STRUCT_FILE_DESC, head_buff[0x000:0x008])
+        mro = unpack(endian_b + STRUCT_MISC_RO, head_buff[0x008:0x038])
+        tro = unpack(endian_b + STRUCT_TIMING_RO, head_buff[0x038:0x07C])
 
-        version_num = int(v1[2])
+        off_cro = 0x07C
+        off_sro = off_cro + (n_slots_ch * 36)
+        off_mrw = off_sro + 32
+        off_trw = off_mrw + 92
+        off_crw = off_trw + 32
+        off_srw = off_crw + (n_slots_ch * 76)
+
+        cro_all = [
+            unpack(endian_b + STRUCT_CHAN_RO_1CH, head_buff[off_cro + i * 36 : off_cro + (i + 1) * 36])
+            for i in range(n_slots_ch)
+        ]
+        sro = unpack(endian_b + STRUCT_STREAM_RO, head_buff[off_sro:off_mrw])
+        mrw = unpack(endian_b + STRUCT_MISC_RW, head_buff[off_mrw:off_trw])
+        trw = unpack(endian_b + STRUCT_TIMING_RW, head_buff[off_trw:off_crw])
+        crw_all = [
+            unpack(endian_b + STRUCT_CHAN_RW_1CH, head_buff[off_crw + i * 76 : off_crw + (i + 1) * 76])
+            for i in range(n_slots_ch)
+        ]
+
+        # STREAM_RW_PARMS (48 B header)
+        srw = unpack(endian_b + STRUCT_STREAM_RW_HDR, head_buff[off_srw : off_srw + 48])
+
+        # File Descriptor + MISC_RO_PARMS
+        codigo_inst = int(fd[1])
+        version_num = int(fd[2])
         version_str = f"{version_num / 100.0:.2f}" if version_num > 0 else "1.30"
-        codigo_inst = int(v1[1])
         nombre_inst = INSTRUMENTOS_KINEMETRICS.get(codigo_inst, f"Altus({codigo_inst})")
-        bits_ad = int(v1[4]) if v1[4] in (16, 24, 32) else 24
-        bytes_muestra_hdr = int(v1[5]) if v1[5] in (2, 3, 4) else (2 if bits_ad == 16 else 3)
-        canales_inst = int(v1[7])
-        max_canales = int(v1[8]) if v1[8] > 0 else n_slots_ch
-
-        bat_raw = int(v1[13])
+        bits_ad = int(mro[0]) if mro[0] in (16, 24, 32) else 24
+        bytes_muestra_hdr = int(mro[1]) if mro[1] in (2, 3, 4) else (2 if bits_ad == 16 else 3)
+        restart_src = int(mro[2])
+        canales_inst = int(mro[3])
+        max_canales = int(mro[4]) if mro[4] > 0 else n_slots_ch
+        sys_ver = f"{int(mro[5]) / 100.0:.2f}"
+        boot_ver = f"{int(mro[6]) / 100.0:.2f}"
+        app_ver = f"{int(mro[7]) / 100.0:.2f}"
+        dsp_ver = f"{int(mro[8]) / 100.0:.2f}"
+        bat_raw = int(mro[9])
         bat_cargando = bat_raw < 0
         bateria_v = abs(bat_raw) / 10.0
-        temperatura_c = int(v1[16]) / 10.0
-        gps_texto = _decodificar_gps_status(int(v1[18]))
+        temperatura_c = int(mro[12]) / 10.0
 
-        start_sec = int(v3[0])
-        trig_sec = int(v3[1])
-        num_frames_hdr = int(v3[2])
-        start_ms = int(v3[5])
-        trig_ms = int(v3[6])
-        serial_number = int(v3[9])
-        num_canales_hdr = int(v3[10])
-        stnid = _decodificar_cadena_nula(v3[11])
-        comentario = _decodificar_cadena_nula(v3[12])
-        elevacion = float(v3[13])
-        latitud = float(v3[14])
-        longitud = float(v3[15])
+        # TIMING_RO_PARMS
+        clock_source = int(tro[0])
+        gps_status_raw = int(tro[1])
+        gps_soh = int(tro[2])
+        gps_texto = _decodificar_gps_status(gps_status_raw)
+        gps_lock_fail_count = int(tro[3])
+        gps_update_rtc_count = int(tro[4])
+        acq_delay_ms = int(tro[5])
+        gps_last_drift = (int(tro[11]), int(tro[12]))
+        gps_last_turnon = (
+            _decodificar_tiempo_altus(int(tro[13])),
+            _decodificar_tiempo_altus(int(tro[14])),
+        )
+        gps_last_update = (
+            _decodificar_tiempo_altus(int(tro[15])),
+            _decodificar_tiempo_altus(int(tro[16])),
+        )
+        gps_last_lock = (
+            _decodificar_tiempo_altus(int(tro[17])),
+            _decodificar_tiempo_altus(int(tro[18])),
+        )
 
-        pre_evento = 0
-        post_evento = 0
-        min_runtime = 0
-        off_s5 = off_s4 + n_slots_ch * 76
-        if off_s5 + 48 <= len(head_buff):
-            try:
-                v5 = unpack(endian_b + b"3B5x6H2hb2Bxh3Hl8x", head_buff[off_s5:off_s5 + 48])
-                for cand in v5[3:9]:
-                    if 0 < cand <= 600 and pre_evento == 0:
-                        pre_evento = int(cand)
-            except Exception:
-                pass
+        # STREAM_RO_PARMS
+        start_sec = int(sro[0])
+        trig_sec = int(sro[1])
+        num_frames_hdr = int(sro[2])
+        stream_flags = int(sro[4])
+        start_ms = int(sro[5])
+        trig_ms = int(sro[6])
+        nscans_hdr = int(sro[7])
+        trigger_bitmap = int(sro[8])
+        es_ft = bool(stream_flags & 0x01)
+        es_srt = (stream_flags & 0x03) == 0x03
+        es_trig_data = bool(stream_flags & 0x04)
+
+        # MISC_RW_PARMS
+        serial_number = int(mrw[0])
+        num_canales_hdr = int(mrw[1])
+        stnid = _decodificar_cadena_nula(mrw[2])
+        comentario = _decodificar_cadena_nula(mrw[3])
+        elevacion = float(mrw[4])
+        latitud = float(mrw[5])
+        longitud = float(mrw[6])
+        user_codes = (int(mrw[7]), int(mrw[8]), int(mrw[9]), int(mrw[10]))
+        min_battery_v = int(mrw[12]) / 10.0 if int(mrw[12]) > 0 else 12.0
+        site_id = _decodificar_cadena_nula(mrw[18])
+
+        # TIMING_RW_PARMS
+        local_offset = int(trw[3])
+
+        # STREAM_RW_PARMS (exacto desde KWHDRS.H)
+        auto_ft = bool(int(srw[0]) & 0x02)
+        sps_hdr = int(srw[6])
+        apw_seg = int(srw[7])
+        pre_evento = int(srw[8])
+        post_evento = int(srw[9])
+        min_runtime = int(srw[10])
+        votes_to_trigger = int(srw[11])
+        votes_to_detrigger = int(srw[12])
+        filter_type = int(srw[14])
 
         tiempo_inicio = _decodificar_tiempo_altus(start_sec, start_ms)
         tiempo_disparo = _decodificar_tiempo_altus(trig_sec, trig_ms)
 
         # 3. Leer frames secuencialmente según lógica exacta de KW2ASC32.exe @ 0x411efd..0x412190
         bloques_datos: List[np.ndarray] = []
+        frames_info: List[InfoFrameEVT] = []
         frecuencia_muestreo = 0
         canales_sel: List[int] = []
         num_frames_leidos = 0
@@ -436,6 +625,7 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             ftag_vals = unpack(f_endian_b + TAG_STRUCT, ftag)
             flen = int(ftag_vals[5])
             fdlen_tag = int(ftag_vals[6])
+            f_cksum_tag = int(ftag_vals[8])
 
             fbuff = fp.read(max(32, flen))
             if len(fbuff) < 32:
@@ -443,11 +633,15 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
                 break
 
             fvals = unpack(f_endian_b + FRAME_STRUCT, fbuff[:32])
+            frame_type = int(fvals[0])
+            seq_no = int(fvals[1])
             frame_size_hdr = int(fvals[3])       # uint16 en offset 0x04 del frame header
+            frame_time_sec = int(fvals[4])       # uint32 segundos desde 1980
             chan_bitmap = int(fvals[5])          # bits 0..15
             stream_par = int(fvals[6])
-            frame_status = int(fvals[7])         # bits 6..7 -> bytes por muestra
+            frame_status = int(fvals[7])         # bits 6..7 -> bytes por muestra; bit 5 -> comprimido
             chan_bitmap1 = int(fvals[10])        # bits 16..17 (18 canales)
+            timecode_bytes = bytes(fvals[11])    # 13 bytes (100 bits IRIG @ 1 ms)
 
             fs_frame = stream_par & 0x0FFF
             if frecuencia_muestreo == 0 and fs_frame > 0:
@@ -464,6 +658,7 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             else:
                 ssize = 3
             bytes_muestra_final = ssize
+            comprimido = bool(frame_status & 0x20)
 
             canales_frame = _bits_activos_18(chan_bitmap, chan_bitmap1, max_canales=n_slots_ch)
             if not canales_sel:
@@ -488,6 +683,7 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
                 advertencias.append(f"Fin prematuro de datos en frame {num_frames_leidos + 1}.")
                 break
 
+            f_cksum_calc = (calcular_checksum_tag(fbuff) + calcular_checksum_tag(dbuff)) & 0xFFFF
             bytes_por_scan = ssize * n_ch_frame
             n_scans_frame = len(dbuff) // bytes_por_scan
             if fs_frame > 0 and n_scans_frame != (fs_frame // 10):
@@ -503,6 +699,27 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
                     bloques_datos.append(bloque)
             num_frames_leidos += 1
 
+            frames_info.append(
+                InfoFrameEVT(
+                    indice_frame=num_frames_leidos,
+                    secuencia=seq_no,
+                    tipo_frame=frame_type,
+                    tiempo_frame=_decodificar_tiempo_altus(frame_time_sec, (seq_no % 10) * 100),
+                    tiempo_seg_1980=frame_time_sec,
+                    frecuencia_muestreo=fs_frame,
+                    num_canales=n_ch_frame,
+                    tamano_datos_bytes=len(dbuff),
+                    num_scans=n_scans_frame,
+                    bytes_muestra=ssize,
+                    frame_status=frame_status,
+                    comprimido=comprimido,
+                    checksum_tag=f_cksum_tag,
+                    checksum_calculado=f_cksum_calc,
+                    checksum_ok=(f_cksum_calc == f_cksum_tag),
+                    timecode_bytes=timecode_bytes,
+                )
+            )
+
         solo_cabecera = len(bloques_datos) == 0
         if bloques_datos:
             matriz_datos = np.hstack(bloques_datos)
@@ -511,43 +728,72 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             advertencias.append("Archivo solo cabecera (Header Only): no contiene frames de datos.")
 
         if not canales_sel and num_canales_hdr > 0:
-            canales_sel = list(range(1, min(num_canales_hdr, n_slots_ch) + 1))
+            ch_bmap_hdr = int(mrw[16])
+            canales_sel = _bits_activos_18(ch_bmap_hdr & 0xFFFF, (ch_bmap_hdr >> 16) & 0x03, max_canales=n_slots_ch)
+            if not canales_sel:
+                canales_sel = list(range(1, min(num_canales_hdr, n_slots_ch) + 1))
 
-        # 4. Poblar metadatos exactos por canal (indexando por canal real 1..18)
+        canales_disparados = _bits_activos_18(
+            trigger_bitmap & 0xFFFF, (trigger_bitmap >> 16) & 0x03, max_canales=n_slots_ch
+        )
+        if not canales_disparados:
+            canales_disparados = list(canales_sel)
+
+        # 4. Poblar metadatos exactos por canal:
+        #    - CHANNEL_RO_PARMS se almacena consecutivamente por canal grabado (idx_dato)
+        #      según 302219p.pdf Apéndice A p. 171 y KW2ASC.SRC.
+        #    - CHANNEL_RW_PARMS se almacena por índice físico de canal (idx0 = num_ch - 1).
         canales_dict: Dict[int, InfoCanalEVT] = {}
         for idx_dato, num_ch in enumerate(canales_sel):
             idx0 = num_ch - 1
             if idx0 < 0 or idx0 >= n_slots_ch:
                 continue
-            base2 = idx0 * 6
-            base4 = idx0 * 27
 
-            max_pk = int(v2[base2 + 0])
-            max_pk_idx = int(v2[base2 + 1])
-            min_pk = int(v2[base2 + 2])
-            min_pk_idx = int(v2[base2 + 3])
-            media_cnt = int(v2[base2 + 4])
-            offset_cnt = int(v2[base2 + 5])
+            cro = cro_all[idx_dato] if idx_dato < n_slots_ch else cro_all[idx0]
+            crw = crw_all[idx0]
 
-            ch_id = _decodificar_cadena_nula(v4[base4 + 0]) or f"Ch{num_ch}"
-            sensor_code = int(v4[base4 + 2])
-            n_disp = int(v4[base4 + 3])
-            e_disp = int(v4[base4 + 4])
-            u_disp = int(v4[base4 + 5])
-            azimut = int(v4[base4 + 7])
-            ganancia = int(v4[base4 + 10]) if int(v4[base4 + 10]) > 0 else 1
+            max_pk = int(cro[0])
+            max_pk_idx = int(cro[1])
+            min_pk = int(cro[2])
+            min_pk_idx = int(cro[3])
+            media_cnt = int(cro[4])
+            offset_cnt = int(cro[5])
+            sensed_range = int(cro[6])
+
+            ch_id = _decodificar_cadena_nula(crw[0]) or f"Ch{num_ch}"
+            ch_phys_raw = int(crw[1])
+            invertido = bool(ch_phys_raw & 0x80)
+            sensor_sn_hi = int(crw[2])
+            n_disp = int(crw[3])
+            e_disp = int(crw[4])
+            u_disp = int(crw[5])
+            azimut = int(crw[7])
+            sensor_code = int(crw[8])
+            sensor_sn_lo = int(crw[9])
+            sensor_serial = (sensor_sn_hi << 16) | sensor_sn_lo
+            ganancia = int(crw[10]) if int(crw[10]) > 0 else 1
+
+            trig_type = int(crw[11])
+            iir_filt = int(crw[12])
+            sta_seg = int(crw[13]) / 10.0 if int(crw[13]) > 0 else 1.0
+            lta_seg = float(crw[14]) if int(crw[14]) > 0 else 60.0
+            sta_lta_ratio = int(crw[15]) / 10.0 if int(crw[15]) > 0 else 4.0
+            sta_lta_pct = int(crw[16]) if int(crw[16]) > 0 else 40
 
             # Validación exacta de Fullscale según KW2ASC32 @ 0x411ce4..0x411d1b: [2.5, 40.0] else 2.5
-            fs_raw = float(v4[base4 + 17])
+            fs_raw = float(crw[17])
             fullscale = fs_raw if (not math.isnan(fs_raw) and 2.5 <= fs_raw <= 40.0) else 2.5
 
-            sens_raw = float(v4[base4 + 18])
+            sens_raw = float(crw[18])
             sensib = sens_raw if (not math.isnan(sens_raw) and sens_raw > 0) else 1.25
-            damping = float(v4[base4 + 19])
-            natfreq = float(v4[base4 + 20])
-            calcoil = float(v4[base4 + 24])
-            rango_g = int(v4[base4 + 25])
-            sensor_gain = int(v4[base4 + 26]) if int(v4[base4 + 26]) > 0 else 1
+            damping = float(crw[19])
+            natfreq = float(crw[20])
+            trig_thr = float(crw[21])
+            detrig_thr = float(crw[22])
+            alarm_thr = float(crw[23])
+            calcoil = float(crw[24])
+            rango_g = int(crw[25])
+            sensor_gain = int(crw[26]) if int(crw[26]) > 0 else 1
 
             serie = matriz_datos[idx_dato].copy() if idx_dato < matriz_datos.shape[0] else np.array([], dtype=np.int32)
 
@@ -575,12 +821,25 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
                 min_peak_muestra=min_pk_idx,
                 media_cuentas=media_cnt,
                 offset_adq_cuentas=offset_cnt,
+                sensed_range=sensed_range,
+                sensor_serial=sensor_serial,
+                invertido=invertido,
+                trigger_type=trig_type,
+                iir_filter=iir_filt,
+                sta_seg=sta_seg,
+                lta_seg=lta_seg,
+                sta_lta_ratio=sta_lta_ratio,
+                sta_lta_percent=sta_lta_pct,
+                trigger_threshold=trig_thr,
+                detrigger_threshold=detrig_thr,
+                alarm_threshold=alarm_thr,
                 cuentas_crudas=serie,
             )
 
+        fs_final = float(frecuencia_muestreo) if frecuencia_muestreo > 0 else (float(sps_hdr) if sps_hdr > 0 else 100.0)
         duracion_seg = (
-            float(matriz_datos.shape[1]) / float(frecuencia_muestreo)
-            if frecuencia_muestreo > 0 and matriz_datos.size > 0
+            float(matriz_datos.shape[1]) / fs_final
+            if fs_final > 0 and matriz_datos.size > 0
             else float(num_frames_leidos) / 10.0
         )
 
@@ -591,7 +850,7 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             codigo_instrumento=codigo_inst,
             numero_serie=serial_number,
             station_id=stnid,
-            site_id="",
+            site_id=site_id,
             comentario=comentario,
             bits_ad=16 if bytes_muestra_final == 2 else bits_ad,
             bytes_muestra=bytes_muestra_final,
@@ -599,8 +858,8 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             max_canales=max_canales,
             num_canales_grabados=len(canales_dict),
             canales_seleccionados=canales_sel,
-            canales_disparados=canales_sel,
-            frecuencia_muestreo=float(frecuencia_muestreo) if frecuencia_muestreo > 0 else 100.0,
+            canales_disparados=canales_disparados,
+            frecuencia_muestreo=fs_final,
             num_frames=num_frames_leidos if num_frames_leidos > 0 else num_frames_hdr,
             duracion_seg=duracion_seg,
             pre_evento_seg=pre_evento,
@@ -619,6 +878,41 @@ def _leer_evt_kw_re(ruta: Path) -> RegistroEVT:
             motor_lectura="kw_re",
             advertencias=advertencias,
             canales=canales_dict,
+            endian=endian_s,
+            checksum_header_tag=checksum_hdr_tag,
+            checksum_header_calc=checksum_hdr_calc,
+            checksum_header_ok=checksum_hdr_ok,
+            sys_version=sys_ver,
+            boot_version=boot_ver,
+            app_version=app_ver,
+            dsp_version=dsp_ver,
+            restart_source=restart_src,
+            clock_source=clock_source,
+            gps_status_raw=gps_status_raw,
+            gps_soh=gps_soh,
+            gps_lock_fail_count=gps_lock_fail_count,
+            gps_update_rtc_count=gps_update_rtc_count,
+            acq_delay_ms=acq_delay_ms,
+            gps_last_drift_ms=gps_last_drift,
+            gps_last_turnon=gps_last_turnon,
+            gps_last_update=gps_last_update,
+            gps_last_lock=gps_last_lock,
+            local_offset=local_offset,
+            stream_flags=stream_flags,
+            es_functional_test=es_ft,
+            es_srt=es_srt,
+            es_trigger_data=es_trig_data,
+            nscans_hdr=nscans_hdr,
+            trigger_bitmap=trigger_bitmap,
+            user_codes=user_codes,
+            min_battery_v=min_battery_v,
+            apw_seg=apw_seg,
+            votes_to_trigger=votes_to_trigger,
+            votes_to_detrigger=votes_to_detrigger,
+            filter_type=filter_type,
+            auto_ft=auto_ft,
+            frames_info=frames_info,
+            cabecera_cruda=head_buff,
         )
 
 
@@ -905,3 +1199,585 @@ def exportar_kwphf(
     archivo_hdr = dir_out / f"{reg.ruta_archivo.stem}.HDR"
     archivo_hdr.write_text(generar_texto_hdr(reg, prefijo="KWPHF"), encoding="latin-1")
     return archivo_hdr
+
+
+# =============================================================================
+# SOPORTE COMPLETO DE PARÁMETROS (.PAR) Y ESCRITURA DE .EVT (KWHDRS.H)
+# =============================================================================
+
+@dataclass
+class ParametrosAltusPAR:
+    """Representación estructurada de un archivo binario Kinemetrics .PAR (K2/Etna/MW)."""
+    ruta_archivo: Optional[Path]
+    es_18ch: bool = False
+    endian: str = ">"
+    con_tag: bool = True
+    version_header: str = "1.30"
+    instrumento: str = "Etna"
+    codigo_instrumento: int = 9
+    numero_serie: int = 0
+    station_id: str = ""
+    site_id: str = ""
+    comentario: str = ""
+    elevacion_m: int = 0
+    latitud: float = 0.0
+    longitud: float = 0.0
+    user_codes: Tuple[int, int, int, int] = (0, 0, 0, 0)
+    min_battery_v: float = 12.0
+    block_buf_256: bool = False
+    external_trigger: bool = False
+    channel_bitmap: int = 0
+    canales_seleccionados: List[int] = field(default_factory=list)
+    sps: int = 200
+    pre_evento_seg: int = 10
+    post_evento_seg: int = 10
+    min_runtime_seg: int = 0
+    apw_seg: int = 0
+    votes_to_trigger: int = 1
+    votes_to_detrigger: int = 0
+    auto_ft: bool = False
+    filter_type: int = 0
+    gps_turn_on_interval_min: int = 0
+    gps_max_turn_on_min: int = 0
+    gps_master_slave: int = 0
+    local_offset: int = 0
+    canales: Dict[int, InfoCanalEVT] = field(default_factory=dict)
+    cabecera_cruda: bytes = b""
+
+
+def leer_par(ruta_o_bytes: str | Path | bytes) -> ParametrosAltusPAR:
+    """
+    Lee un archivo binario .PAR de Altus (K2/Etna/Mt.Whitney/Makalu/QDR) o un
+    buffer crudo de cabecera (2040 o 2736 B, con o sin TAG de 16 B).
+    """
+    ruta: Optional[Path] = None
+    if isinstance(ruta_o_bytes, (bytes, bytearray)):
+        raw = bytes(ruta_o_bytes)
+    else:
+        ruta = Path(ruta_o_bytes)
+        if not ruta.is_file():
+            raise FileNotFoundError(f"No se encontró el archivo PAR/EVT: {ruta}")
+        raw = ruta.read_bytes()
+
+    if len(raw) < 2040:
+        raise ValueError(f"Archivo PAR demasiado pequeño ({len(raw)} bytes; mínimo 2040).")
+
+    # Detectar si comienza con TAG de 16 B ('K', byteOrder 0/1) o directo con 'KMI'
+    con_tag = False
+    endian_b = b">"
+    endian_s = ">"
+    if raw[0:3] == b"KMI":
+        head_len = 2736 if len(raw) >= 2736 and unpack("<H", raw[6:8])[0] == 2728 else 2040
+        if unpack(">H", raw[6:8])[0] in (2032, 2728):
+            endian_b, endian_s = b">", ">"
+            head_len = 2736 if unpack(">H", raw[6:8])[0] == 2728 else 2040
+        elif unpack("<H", raw[6:8])[0] in (2032, 2728):
+            endian_b, endian_s = b"<", "<"
+            head_len = 2736 if unpack("<H", raw[6:8])[0] == 2728 else 2040
+        head_buff = raw[:head_len]
+    else:
+        con_tag = True
+        _sync, orden = unpack(b"cB", raw[0:2])
+        endian_b = b">" if orden == 1 else b"<"
+        endian_s = ">" if orden == 1 else "<"
+        tag_vals = unpack(endian_b + TAG_STRUCT, raw[0:16])
+        head_len = int(tag_vals[5])
+        if head_len not in (2040, 2736):
+            raise ValueError(f"Longitud de cabecera PAR inválida en TAG: {head_len}")
+        head_buff = raw[16 : 16 + head_len]
+        if len(head_buff) < head_len:
+            raise ValueError(f"Cabecera PAR truncada ({len(head_buff)}/{head_len} B).")
+
+    es_18ch = len(head_buff) == 2736
+    n_slots = 18 if es_18ch else 12
+
+    fd = unpack(endian_b + STRUCT_FILE_DESC, head_buff[0x000:0x008])
+    off_cro = 0x07C
+    off_sro = off_cro + (n_slots * 36)
+    off_mrw = off_sro + 32
+    off_trw = off_mrw + 92
+    off_crw = off_trw + 32
+    off_srw = off_crw + (n_slots * 76)
+
+    mrw = unpack(endian_b + STRUCT_MISC_RW, head_buff[off_mrw:off_trw])
+    trw = unpack(endian_b + STRUCT_TIMING_RW, head_buff[off_trw:off_crw])
+    srw = unpack(endian_b + STRUCT_STREAM_RW_HDR, head_buff[off_srw : off_srw + 48])
+
+    codigo_inst = int(fd[1])
+    ver_num = int(fd[2])
+    ver_str = f"{ver_num / 100.0:.2f}" if ver_num > 0 else "1.30"
+    ch_bmap = int(mrw[16])
+    canales_sel = _bits_activos_18(ch_bmap & 0xFFFF, (ch_bmap >> 16) & 0x03, max_canales=n_slots)
+    if not canales_sel and int(mrw[1]) > 0:
+        canales_sel = list(range(1, min(int(mrw[1]), n_slots) + 1))
+
+    canales_dict: Dict[int, InfoCanalEVT] = {}
+    for idx0 in range(n_slots):
+        crw = unpack(endian_b + STRUCT_CHAN_RW_1CH, head_buff[off_crw + idx0 * 76 : off_crw + (idx0 + 1) * 76])
+        num_ch = idx0 + 1
+        fs_raw = float(crw[17])
+        fullscale = fs_raw if (not math.isnan(fs_raw) and 2.5 <= fs_raw <= 40.0) else 2.5
+        sens_raw = float(crw[18])
+        sensib = sens_raw if (not math.isnan(sens_raw) and sens_raw > 0) else 1.25
+        sensor_code = int(crw[8])
+        canales_dict[num_ch] = InfoCanalEVT(
+            numero_canal=num_ch,
+            indice_dato=idx0,
+            chan_id=_decodificar_cadena_nula(crw[0]) or f"Ch{num_ch}",
+            tipo_sensor=sensor_code,
+            nombre_sensor=SENSORES_KINEMETRICS.get(sensor_code, f"Sensor({sensor_code})"),
+            desplazamiento_n=int(crw[3]),
+            desplazamiento_e=int(crw[4]),
+            desplazamiento_u=int(crw[5]),
+            azimut=int(crw[7]),
+            ganancia=int(crw[10]) if int(crw[10]) > 0 else 1,
+            fullscale_v=fullscale,
+            sensibilidad_vg=sensib,
+            amortiguamiento=float(crw[19]),
+            frecuencia_natural_hz=float(crw[20]),
+            cal_coil=float(crw[24]),
+            rango_g=int(crw[25]),
+            sensor_gain=int(crw[26]) if int(crw[26]) > 0 else 1,
+            sensor_serial=(int(crw[2]) << 16) | int(crw[9]),
+            invertido=bool(int(crw[1]) & 0x80),
+            trigger_type=int(crw[11]),
+            iir_filter=int(crw[12]),
+            sta_seg=int(crw[13]) / 10.0 if int(crw[13]) > 0 else 1.0,
+            lta_seg=float(crw[14]) if int(crw[14]) > 0 else 60.0,
+            sta_lta_ratio=int(crw[15]) / 10.0 if int(crw[15]) > 0 else 4.0,
+            sta_lta_percent=int(crw[16]) if int(crw[16]) > 0 else 40,
+            trigger_threshold=float(crw[21]),
+            detrigger_threshold=float(crw[22]),
+            alarm_threshold=float(crw[23]),
+        )
+
+    return ParametrosAltusPAR(
+        ruta_archivo=ruta.resolve() if ruta else None,
+        es_18ch=es_18ch,
+        endian=endian_s,
+        con_tag=con_tag,
+        version_header=ver_str,
+        instrumento=INSTRUMENTOS_KINEMETRICS.get(codigo_inst, f"Altus({codigo_inst})"),
+        codigo_instrumento=codigo_inst,
+        numero_serie=int(mrw[0]),
+        station_id=_decodificar_cadena_nula(mrw[2]),
+        site_id=_decodificar_cadena_nula(mrw[18]),
+        comentario=_decodificar_cadena_nula(mrw[3]),
+        elevacion_m=int(mrw[4]),
+        latitud=float(mrw[5]),
+        longitud=float(mrw[6]),
+        user_codes=(int(mrw[7]), int(mrw[8]), int(mrw[9]), int(mrw[10])),
+        min_battery_v=int(mrw[12]) / 10.0 if int(mrw[12]) > 0 else 12.0,
+        block_buf_256=bool(int(mrw[20])),
+        external_trigger=bool(int(mrw[19])),
+        channel_bitmap=ch_bmap,
+        canales_seleccionados=canales_sel,
+        sps=int(srw[6]) if int(srw[6]) > 0 else 200,
+        pre_evento_seg=int(srw[8]),
+        post_evento_seg=int(srw[9]),
+        min_runtime_seg=int(srw[10]),
+        apw_seg=int(srw[7]),
+        votes_to_trigger=int(srw[11]),
+        votes_to_detrigger=int(srw[12]),
+        auto_ft=bool(int(srw[0]) & 0x02),
+        filter_type=int(srw[14]),
+        gps_turn_on_interval_min=int(trw[0]),
+        gps_max_turn_on_min=int(trw[1]),
+        gps_master_slave=int(trw[2]),
+        local_offset=int(trw[3]),
+        canales=canales_dict,
+        cabecera_cruda=head_buff,
+    )
+
+
+def formatear_par_fpr(par: ParametrosAltusPAR) -> str:
+    """Genera texto .FPR equivalente a KWPARD.EXE."""
+    ahora = datetime.now().strftime("%m/%d/%Y %H:%M")
+    ch_sel_txt = " ".join(str(c) for c in par.canales_seleccionados)
+    buf_txt = "Fixed 256 bytes" if par.block_buf_256 else "Dynamic 256 - 2048 bytes"
+    ft_txt = "Auto FT after event" if par.auto_ft else "No Auto FT after event"
+    filt_txt = "Causal" if par.filter_type == 1 else "Regular (Non-causal)"
+    nombre_src = str(par.ruta_archivo) if par.ruta_archivo else "<buffer .PAR>"
+
+    lineas = [
+        f"KWPARD: {nombre_src}   {ahora}",
+        f"Altus Header, Version. {par.version_header},  S/N {par.numero_serie}",
+        f"{par.instrumento}  Stn: {par.station_id}  Site: {par.site_id}",
+        f" {len(par.canales_seleccionados)} channel(s) selected:  {ch_sel_txt}",
+        f"Comment: {par.comentario}",
+        f"UserCodes:  {par.user_codes[0]:3d} {par.user_codes[1]:3d} {par.user_codes[2]:3d} {par.user_codes[3]:3d}",
+        "",
+        f"Minimum alarm voltage: {par.min_battery_v:.1f}V",
+        f"Block File Transfer Buffer: {buf_txt}",
+        f"External Trigger: {'ON' if par.external_trigger else 'OFF'}",
+        "",
+        f"Samples per second:  {par.sps}",
+        f"   {ft_txt}",
+        f"   DSP Filter: {filt_txt}",
+        f"Pre-event:  {par.pre_evento_seg} seconds.",
+        f"Minimum runtime:  {par.min_runtime_seg} seconds.",
+        f"Post event:  {par.post_evento_seg} seconds.",
+        f"Array Propagation Window:  {par.apw_seg} seconds.",
+        f"Votes to Trigger: {par.votes_to_trigger},  Votes to Detrigger: {par.votes_to_detrigger}",
+        "",
+        f"Instrument latitude:  {par.latitud:.6f} Degrees North",
+        f"Instrument longitude: {par.longitud:.6f} Degrees East",
+        f"Instrument elevation: {par.elevacion_m} Meters relative sea level",
+        f"GPS Turn-On Interval: {par.gps_turn_on_interval_min} min,  Max Turn-On: {par.gps_max_turn_on_min} min,  LocalOffset: {par.local_offset}",
+        "",
+    ]
+
+    chs_mostrar = par.canales_seleccionados or list(sorted(par.canales.keys()))[:3]
+    for bloque_ini in range(0, len(chs_mostrar), 3):
+        grupo = [par.canales[c] for c in chs_mostrar[bloque_ini : bloque_ini + 3] if c in par.canales]
+        if not grupo:
+            continue
+        lineas.append("Ch" + "".join(f"{ch.numero_canal:20d}" for ch in grupo))
+        lineas.append("  Chan ID:      " + "".join(f"{ch.chan_id:>16s}    " for ch in grupo))
+        lineas.append("  Sensor:       " + "".join(f"{ch.nombre_sensor:>16s}    " for ch in grupo))
+        lineas.append("  Gain:         " + "".join(f"{ch.ganancia:16d}    " for ch in grupo))
+        lineas.append("  Fullscale:    " + "".join(f"{ch.fullscale_v:15.2f}V    " for ch in grupo))
+        lineas.append("  Sensitivity:  " + "".join(f"{ch.sensibilidad_vg:13.4f}V/g    " for ch in grupo))
+        lineas.append("  Damping:      " + "".join(f"{ch.amortiguamiento:16.4f}    " for ch in grupo))
+        lineas.append("  NatFreq:      " + "".join(f"{ch.frecuencia_natural_hz:14.2f}Hz    " for ch in grupo))
+        lineas.append(
+            "  Trigger Type: "
+            + "".join(f"{('STA/LTA' if ch.trigger_type == 1 else 'Threshold'):>16s}    " for ch in grupo)
+        )
+        lineas.append(
+            "  IIR Filter:   "
+            + "".join(f"{FILTROS_IIR_TRIGGER.get(ch.iir_filter, str(ch.iir_filter)):>16s}    " for ch in grupo)
+        )
+        lineas.append("  Trig Thresh:  " + "".join(f"{ch.trigger_threshold * 100.0:15.3f}%    " for ch in grupo))
+        lineas.append("  Detrig Thresh:" + "".join(f"{ch.detrigger_threshold * 100.0:15.3f}%    " for ch in grupo))
+        lineas.append("  STA / LTA (s):" + "".join(f"{ch.sta_seg:7.1f}/{ch.lta_seg:<7.0f}     " for ch in grupo))
+        lineas.append("  STA/LTA Ratio:" + "".join(f"{ch.sta_lta_ratio:16.1f}    " for ch in grupo))
+        lineas.append("")
+
+    return "\n".join(lineas)
+
+
+def escribir_par(par: ParametrosAltusPAR, ruta_salida: str | Path, incluir_tag: bool = True) -> Path:
+    """
+    Escribe un archivo binario .PAR actualizando los campos editables principales
+    sobre `par.cabecera_cruda` (preservando intactos el resto de parámetros de módem/voters).
+    """
+    ruta = Path(ruta_salida)
+    n_slots = 18 if par.es_18ch else 12
+    esperado = 2736 if par.es_18ch else 2040
+    endian_b = b">" if par.endian == ">" else b"<"
+
+    if len(par.cabecera_cruda) == esperado:
+        buf = bytearray(par.cabecera_cruda)
+    else:
+        buf = bytearray(esperado)
+        buf[0:8] = pack(
+            endian_b + STRUCT_FILE_DESC,
+            b"KMI",
+            int(par.codigo_instrumento) & 0xFF,
+            int(round(float(par.version_header) * 100)),
+            esperado - 8,
+        )
+
+    off_cro = 0x07C
+    off_sro = off_cro + (n_slots * 36)
+    off_mrw = off_sro + 32
+    off_trw = off_mrw + 92
+    off_crw = off_trw + 32
+    off_srw = off_crw + (n_slots * 76)
+
+    # Actualizar MISC_RW_PARMS preservando campos de Cutler
+    mrw_old = list(unpack(endian_b + STRUCT_MISC_RW, bytes(buf[off_mrw:off_trw])))
+    mrw_old[0] = int(par.numero_serie) & 0xFFFF
+    mrw_old[1] = len(par.canales_seleccionados) or mrw_old[1]
+    mrw_old[2] = par.station_id.encode("latin-1", errors="ignore")[:4].ljust(5, b"\x00")
+    mrw_old[3] = par.comentario.encode("latin-1", errors="ignore")[:32].ljust(33, b"\x00")
+    mrw_old[4] = int(par.elevacion_m)
+    mrw_old[5] = float(par.latitud)
+    mrw_old[6] = float(par.longitud)
+    mrw_old[7], mrw_old[8], mrw_old[9], mrw_old[10] = [int(x) for x in par.user_codes]
+    mrw_old[12] = int(round(par.min_battery_v * 10.0)) & 0xFF
+    bmap = 0
+    for c in par.canales_seleccionados:
+        if 1 <= c <= n_slots:
+            bmap |= 1 << (c - 1)
+    if bmap:
+        mrw_old[16] = bmap
+    mrw_old[18] = par.site_id.encode("latin-1", errors="ignore")[:16].ljust(17, b"\x00")
+    mrw_old[19] = 1 if par.external_trigger else 0
+    mrw_old[20] = 1 if par.block_buf_256 else 0
+    buf[off_mrw:off_trw] = pack(endian_b + STRUCT_MISC_RW, *mrw_old)
+
+    # Actualizar TIMING_RW_PARMS
+    trw_old = list(unpack(endian_b + STRUCT_TIMING_RW, bytes(buf[off_trw:off_crw])))
+    trw_old[0] = int(par.gps_turn_on_interval_min) & 0xFF
+    trw_old[1] = int(par.gps_max_turn_on_min) & 0xFF
+    trw_old[2] = int(par.gps_master_slave) & 0xFF
+    trw_old[3] = int(par.local_offset)
+    buf[off_trw:off_crw] = pack(endian_b + STRUCT_TIMING_RW, *trw_old)
+
+    # Actualizar STREAM_RW_PARMS header
+    srw_old = list(unpack(endian_b + STRUCT_STREAM_RW_HDR, bytes(buf[off_srw : off_srw + 48])))
+    srw_old[0] = (srw_old[0] | 0x02) if par.auto_ft else (srw_old[0] & ~0x02)
+    srw_old[6] = int(par.sps) & 0xFFFF
+    srw_old[7] = int(par.apw_seg) & 0xFFFF
+    srw_old[8] = int(par.pre_evento_seg) & 0xFFFF
+    srw_old[9] = int(par.post_evento_seg) & 0xFFFF
+    srw_old[10] = int(par.min_runtime_seg) & 0xFFFF
+    srw_old[11] = int(par.votes_to_trigger)
+    srw_old[12] = int(par.votes_to_detrigger)
+    srw_old[14] = int(par.filter_type) & 0xFF
+    buf[off_srw : off_srw + 48] = pack(endian_b + STRUCT_STREAM_RW_HDR, *srw_old)
+
+    # Actualizar CHANNEL_RW_PARMS
+    for num_ch, ch in par.canales.items():
+        idx0 = num_ch - 1
+        if idx0 < 0 or idx0 >= n_slots:
+            continue
+        pos = off_crw + idx0 * 76
+        crw_old = list(unpack(endian_b + STRUCT_CHAN_RW_1CH, bytes(buf[pos : pos + 76])))
+        crw_old[0] = ch.chan_id.encode("latin-1", errors="ignore")[:4].ljust(5, b"\x00")
+        crw_old[3] = int(ch.desplazamiento_n)
+        crw_old[4] = int(ch.desplazamiento_e)
+        crw_old[5] = int(ch.desplazamiento_u)
+        crw_old[7] = int(ch.azimut)
+        crw_old[8] = int(ch.tipo_sensor) & 0xFFFF
+        crw_old[10] = int(ch.ganancia) & 0xFFFF
+        crw_old[11] = int(ch.trigger_type) & 0xFF
+        crw_old[12] = int(ch.iir_filter) & 0xFF
+        crw_old[13] = int(round(ch.sta_seg * 10.0)) & 0xFF
+        crw_old[14] = int(round(ch.lta_seg)) & 0xFF
+        crw_old[15] = int(round(ch.sta_lta_ratio * 10.0)) & 0xFFFF
+        crw_old[16] = int(ch.sta_lta_percent) & 0xFF
+        crw_old[17] = float(ch.fullscale_v)
+        crw_old[18] = float(ch.sensibilidad_vg)
+        crw_old[19] = float(ch.amortiguamiento)
+        crw_old[20] = float(ch.frecuencia_natural_hz)
+        crw_old[21] = float(ch.trigger_threshold)
+        crw_old[22] = float(ch.detrigger_threshold)
+        crw_old[23] = float(ch.alarm_threshold)
+        crw_old[24] = float(ch.cal_coil)
+        crw_old[25] = int(ch.rango_g) & 0xFF
+        crw_old[26] = int(ch.sensor_gain) & 0xFF
+        buf[pos : pos + 76] = pack(endian_b + STRUCT_CHAN_RW_1CH, *crw_old)
+
+    head_bytes = bytes(buf)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    if incluir_tag:
+        orden_b = 1 if par.endian == ">" else 0
+        tag = pack(
+            endian_b + TAG_STRUCT,
+            b"K",
+            orden_b,
+            1,
+            1,
+            int(par.numero_serie) & 0xFFFFFFFF,
+            esperado,
+            0,
+            1,
+            calcular_checksum_tag(head_bytes),
+        )
+        ruta.write_bytes(tag + head_bytes)
+    else:
+        ruta.write_bytes(head_bytes)
+    return ruta
+
+
+def escribir_evt_desde_series(
+    ruta_salida: str | Path,
+    series_por_canal: Dict[int, np.ndarray],
+    frecuencia_muestreo: int,
+    tiempo_inicio: datetime,
+    tiempo_disparo: Optional[datetime] = None,
+    station_id: str = "RSA",
+    site_id: str = "",
+    comentario: str = "",
+    numero_serie: int = 0,
+    codigo_instrumento: int = 9,
+    latitud: float = 0.0,
+    longitud: float = 0.0,
+    elevacion_m: int = 0,
+    pre_evento_seg: int = 0,
+    post_evento_seg: int = 0,
+    metadatos_canales: Optional[Dict[int, Dict[str, Any]]] = None,
+    bits_ad: int = 24,
+) -> Path:
+    """
+    Construye un archivo binario Kinemetrics .EVT (12 canales, big-endian, versión 1.30)
+    100% compatible con KW2ASC32.exe, ObsPy y kinemetrics_evt.leer_evt().
+    Utilizado por ssa2evt.py (conversión SSA-1/SSA-2 -> Altus EVT) y pruebas.
+    """
+    ruta = Path(ruta_salida)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    endian_b = b">"
+    canales_ord = sorted(series_por_canal.keys())
+    if not canales_ord or len(canales_ord) > 12:
+        raise ValueError("escribir_evt_desde_series requiere entre 1 y 12 canales.")
+
+    n_ch = len(canales_ord)
+    n_muestras = min(int(np.asarray(series_por_canal[c]).size) for c in canales_ord)
+    fs = int(round(frecuencia_muestreo))
+    scans_por_frame = max(1, fs // 10)
+    bytes_muestra = 2 if bits_ad == 16 else 3
+    frame_status_base = 0x40 if bytes_muestra == 2 else 0x80
+
+    t_disp = tiempo_disparo or tiempo_inicio
+    start_sec = max(0, int((tiempo_inicio - EPOCA_ALTUS).total_seconds()))
+    start_ms = int(tiempo_inicio.microsecond // 1000)
+    trig_sec = max(0, int((t_disp - EPOCA_ALTUS).total_seconds()))
+    trig_ms = int(t_disp.microsecond // 1000)
+
+    n_frames = (n_muestras + scans_por_frame - 1) // scans_por_frame
+    chan_bitmap = 0
+    for c in canales_ord:
+        if 1 <= c <= 12:
+            chan_bitmap |= 1 << (c - 1)
+
+    # Construir cabecera K2 de 2040 bytes
+    head = bytearray(2040)
+    head[0x000:0x008] = pack(endian_b + STRUCT_FILE_DESC, b"KMI", codigo_instrumento & 0xFF, 130, 2032)
+    head[0x008:0x038] = pack(
+        endian_b + STRUCT_MISC_RO,
+        bits_ad, bytes_muestra, 0,
+        n_ch, 12, 100, 100, 100, 100,
+        125, 0xFFFF, 0, 200, 0, 0, 0, 0, 0, 0, 0,
+    )
+    # CHANNEL_RO_PARMS (indexado consecutivamente por idx_dato)
+    off_cro = 0x07C
+    for idx_dato, num_ch in enumerate(canales_ord):
+        arr = np.asarray(series_por_canal[num_ch][:n_muestras], dtype=np.int32)
+        if arr.size > 0:
+            max_idx = int(np.argmax(arr))
+            min_idx = int(np.argmin(arr))
+            max_pk = int(arr[max_idx])
+            min_pk = int(arr[min_idx])
+            media = int(round(float(np.mean(arr))))
+        else:
+            max_idx = min_idx = max_pk = min_pk = media = 0
+        pos = off_cro + idx_dato * 36
+        head[pos : pos + 36] = pack(
+            endian_b + STRUCT_CHAN_RO_1CH,
+            max_pk, max_idx, min_pk, min_idx, media, 0, 0, 0, 0,
+        )
+
+    # STREAM_RO_PARMS
+    off_sro = off_cro + 12 * 36
+    head[off_sro : off_sro + 32] = pack(
+        endian_b + STRUCT_STREAM_RO,
+        start_sec, trig_sec, n_frames, 0, 0, start_ms, trig_ms, n_muestras, chan_bitmap, 0,
+    )
+
+    # MISC_RW_PARMS
+    off_mrw = off_sro + 32
+    head[off_mrw : off_mrw + 92] = pack(
+        endian_b + STRUCT_MISC_RW,
+        numero_serie & 0xFFFF,
+        n_ch,
+        station_id.encode("latin-1", errors="ignore")[:4].ljust(5, b"\x00"),
+        comentario.encode("latin-1", errors="ignore")[:32].ljust(33, b"\x00"),
+        int(elevacion_m),
+        float(latitud),
+        float(longitud),
+        0, 0, 0, 0,
+        0, 120, 0, 1,
+        0, chan_bitmap, 0,
+        site_id.encode("latin-1", errors="ignore")[:16].ljust(17, b"\x00"),
+        0, 0,
+    )
+
+    # CHANNEL_RW_PARMS (indexado por canal físico idx0 = num_ch - 1)
+    off_crw = off_mrw + 92 + 32
+    meta_map = metadatos_canales or {}
+    for num_ch in canales_ord:
+        idx0 = num_ch - 1
+        meta = meta_map.get(num_ch, {})
+        cid = str(meta.get("chan_id", f"Ch{num_ch}")).encode("latin-1", errors="ignore")[:4].ljust(5, b"\x00")
+        pos = off_crw + idx0 * 76
+        head[pos : pos + 76] = pack(
+            endian_b + STRUCT_CHAN_RW_1CH,
+            cid,
+            idx0,
+            0,
+            int(meta.get("n", 0)),
+            int(meta.get("e", 0)),
+            int(meta.get("u", 0)),
+            0,
+            int(meta.get("azimut", 0)),
+            int(meta.get("tipo_sensor", 3)),
+            0,
+            int(meta.get("ganancia", 1)),
+            0, 1, 10, 60, 40, 40,
+            float(meta.get("fullscale_v", 2.5)),
+            float(meta.get("sensibilidad_vg", 1.25)),
+            float(meta.get("amortiguamiento", 0.7)),
+            float(meta.get("frecuencia_natural_hz", 50.0)),
+            0.01, 0.005, 0.1,
+            float(meta.get("cal_coil", 0.0)),
+            int(meta.get("rango_g", 2)),
+            int(meta.get("sensor_gain", 1)),
+        )
+
+    # STREAM_K2_RW_PARMS
+    off_srw = off_crw + 12 * 76
+    head[off_srw : off_srw + 48] = pack(
+        endian_b + STRUCT_STREAM_RW_HDR,
+        0, 0, 1, 0, -1,
+        1, fs, 0, pre_evento_seg, post_evento_seg, 0,
+        1, 0, 0, 0, 0, 0, 0, 0, 0, fs, 0, b"\x00" * 7, 0,
+    )
+
+    head_bytes = bytes(head)
+    tag_hdr = pack(
+        endian_b + TAG_STRUCT,
+        b"K", 1, 1, 1, numero_serie & 0xFFFFFFFF, 2040, 0, 1, calcular_checksum_tag(head_bytes),
+    )
+
+    # Preparar matriz (n_muestras, n_ch)
+    matriz = np.column_stack([np.asarray(series_por_canal[c][:n_muestras], dtype=np.int32) for c in canales_ord])
+
+    with ruta.open("wb") as fp:
+        fp.write(tag_hdr)
+        fp.write(head_bytes)
+
+        for idx_f in range(n_frames):
+            ini = idx_f * scans_por_frame
+            fin = min(n_muestras, ini + scans_por_frame)
+            bloque = matriz[ini:fin]  # (scans_f, n_ch)
+            scans_f = bloque.shape[0]
+            if bytes_muestra == 2:
+                dbuff = np.clip(bloque, -32768, 32767).astype(">i2").tobytes()
+            else:
+                vals = np.clip(bloque, -(1 << 23), (1 << 23) - 1).astype(np.int32).ravel()
+                b0 = ((vals >> 16) & 0xFF).astype(np.uint8)
+                b1 = ((vals >> 8) & 0xFF).astype(np.uint8)
+                b2 = (vals & 0xFF).astype(np.uint8)
+                dbuff = np.column_stack((b0, b1, b2)).tobytes()
+
+            f_sec = start_sec + (idx_f // 10)
+            seq_no = idx_f % 10
+            frame_size = 32 + len(dbuff)
+            fbuff = pack(
+                endian_b + FRAME_STRUCT,
+                3,                  # frameType = 3 (data)
+                seq_no,
+                0,
+                frame_size,
+                f_sec,
+                chan_bitmap & 0xFFFF,
+                fs & 0x0FFF,
+                frame_status_base,
+                0,
+                0,
+                0,
+                b"\x00" * 13,
+            )
+            f_ck = (calcular_checksum_tag(fbuff) + calcular_checksum_tag(dbuff)) & 0xFFFF
+            ftag = pack(
+                endian_b + TAG_STRUCT,
+                b"K", 1, 1, 2, numero_serie & 0xFFFFFFFF, 32, len(dbuff), 1, f_ck,
+            )
+            fp.write(ftag)
+            fp.write(fbuff)
+            fp.write(dbuff)
+
+    return ruta
