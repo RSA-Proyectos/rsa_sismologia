@@ -1225,16 +1225,130 @@ def imprimir_seniales(tamanio,canales,trcanal,evento,bandera_seniales,bandera_zo
 
 
 
-def estadistica_(lienzo,resumen,fecha_ini,mapa_,bandera_dia,banderas=None):
+_MESES_GRAFICO_CORTO = (
+    "", "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+)
+
+
+def agrupar_estadistica_periodo(resumen, fecha_ini, es_resumen_matriz=True, forzar_diario=False):
+    """
+    Extrae y agrupa la serie estadística (`Procesados / SISMOS` y `No Procesados / FF`)
+    desde `resumen[2:]` a partir de `fecha_ini`.
+
+    Regla de agrupación automática (cuando `forzar_diario=False`):
+      - > 366 días (período multianual): agrupa por **Años** (`'anio'`).
+      - 94 a 366 días (período semestral / anual): agrupa por **Meses** (`'mes'`).
+      - <= 93 días (semana, mes o trimestre): mantiene **Días** (`'dia'`).
+
+    Cuando `forzar_diario=True`, devuelve siempre la serie diaria completa (ideal para curvas).
+    """
+    serie_diaria = []
+    fecha_actual = fecha_ini
+    for i in range(2, len(resumen or [])):
+        try:
+            if es_resumen_matriz:
+                proc = int(resumen[i][0])
+                no_proc = int(resumen[i][1])
+            else:
+                proc = int(resumen[i])
+                no_proc = 0
+        except (ValueError, TypeError, IndexError):
+            proc = 0
+            no_proc = 0
+        serie_diaria.append((fecha_actual, proc, no_proc))
+        fecha_actual = fecha_actual + timedelta(days=1)
+
+    total_dias = len(serie_diaria)
+    if forzar_diario or total_dias <= 93:
+        unidad = "dia"
+        titulo_unidad = "Día"
+        fechas_eje = [f for f, _, _ in serie_diaria]
+        etiquetas = [f"{f.day:02d}/{_MESES_GRAFICO_CORTO[f.month]}" for f in fechas_eje]
+        procesados = [p for _, p, _ in serie_diaria]
+        no_procesados = [np_ for _, _, np_ in serie_diaria]
+    elif total_dias <= 366:
+        unidad = "mes"
+        titulo_unidad = "Mes"
+        acum_mes = {}
+        orden_meses = []
+        for f, p, np_ in serie_diaria:
+            clave = (f.year, f.month)
+            if clave not in acum_mes:
+                acum_mes[clave] = [0, 0]
+                orden_meses.append(clave)
+            acum_mes[clave][0] += p
+            acum_mes[clave][1] += np_
+        varios_anios = len({y for y, _ in orden_meses}) > 1
+        fechas_eje = orden_meses
+        etiquetas = [
+            f"{_MESES_GRAFICO_CORTO[m]} {str(y)[2:]}" if varios_anios else _MESES_GRAFICO_CORTO[m]
+            for y, m in orden_meses
+        ]
+        procesados = [acum_mes[k][0] for k in orden_meses]
+        no_procesados = [acum_mes[k][1] for k in orden_meses]
+    else:
+        unidad = "anio"
+        titulo_unidad = "Año"
+        acum_anio = {}
+        orden_anios = []
+        for f, p, np_ in serie_diaria:
+            clave = f.year
+            if clave not in acum_anio:
+                acum_anio[clave] = [0, 0]
+                orden_anios.append(clave)
+            acum_anio[clave][0] += p
+            acum_anio[clave][1] += np_
+        fechas_eje = orden_anios
+        etiquetas = [str(y) for y in orden_anios]
+        procesados = [acum_anio[k][0] for k in orden_anios]
+        no_procesados = [acum_anio[k][1] for k in orden_anios]
+
+    maximo = 0
+    for p, np_ in zip(procesados, no_procesados):
+        if (p + np_) > maximo:
+            maximo = p + np_
+
+    # Calcular paso limpio y adaptativo para el eje vertical
+    if maximo <= 10:
+        paso_y = 2
+    elif maximo <= 50:
+        paso_y = 10
+    else:
+        bruto = max(1.0, maximo / 5.0)
+        potencia = 10 ** int(np.floor(np.log10(bruto)))
+        norm = bruto / potencia
+        if norm <= 1.5:
+            paso_y = int(1 * potencia)
+        elif norm <= 3.0:
+            paso_y = int(2 * potencia)
+        elif norm <= 7.0:
+            paso_y = int(5 * potencia)
+        else:
+            paso_y = int(10 * potencia)
+    techo_y = int(np.ceil(max(1, maximo) / float(paso_y)) * paso_y)
+    if techo_y <= maximo:
+        techo_y += paso_y
+
+    return {
+        "unidad": unidad,
+        "titulo_unidad": titulo_unidad,
+        "fechas_eje": fechas_eje,
+        "etiquetas": etiquetas,
+        "procesados": procesados,
+        "no_procesados": no_procesados,
+        "maximo": maximo,
+        "paso_y": paso_y,
+        "techo_y": techo_y,
+        "total_dias": total_dias,
+    }
+
+
+def estadistica_(lienzo, resumen, fecha_ini, mapa_, bandera_dia, banderas=None):
         #########################################################################################
-        # Impresión del resumen diario de eventos procesados a través de un gráfico de barras
-        # apiladas (VerticalBarChart) en la parte inferior de la portada de período.
-        # ---------------------------------------------------------------------------------------
-        # banderas: Diccionario maestro de banderas (PERFILES_MAPA_ZONA en rsa_pdf_catalogo.py):
-        #             - 'tipo_resumen_estadistico': 'matriz_global' (barras verdes Procesados + rojas FF)
-        #                                           o 'vector_filtrado' (solo barras verdes Procesados en la zona).
-        #             - 'mostrar_grafico_barras'  : True para dibujar el histograma; False para omitirlo
-        #                                           (ej. en Facultad y Reportes).
+        # Impresión del resumen de eventos procesados vs FF mediante gráfico de barras apiladas
+        # (VerticalBarChart) en la parte inferior de la portada de período.
+        # Se agrupa automáticamente por Días (<=93 d), Meses (94-366 d) o Años (>366 d).
         #########################################################################################
         es_resumen_matriz = (
             (banderas.get('tipo_resumen_estadistico') == 'matriz_global')
@@ -1248,69 +1362,143 @@ def estadistica_(lienzo,resumen,fecha_ini,mapa_,bandera_dia,banderas=None):
         )
 
         dibujo_chart = Drawing(500, 200)
-        data = [[],[]]
-        nombres=[]
-        maximo=0
-        fecha=fecha_ini
-        if es_resumen_matriz: #Resumen como matriz
-            sismos_procesados=int(resumen[1][1])
-        else: #Reporte de periodo filtrado por zona
-            sismos_procesados=sum(resumen)#Resumen como vector con los dos primeros valores 0
-        tope=int(len(resumen)/35)+1
-        contador_datos=0
-        for i in range(2,len(resumen)):
-            if es_resumen_matriz:
-                sismos_procesados=int(resumen[i][0])
-                sismos_no_procesados=int(resumen[i][1])
-            else:
-                sismos_procesados=resumen[i]
-                sismos_no_procesados=0
-            data[0].append(sismos_procesados)
-            data[1].append(sismos_no_procesados)
-            fecha_ = QDate(fecha.year, fecha.month,fecha.day)
-            if contador_datos==0:
-                nombres.append(fecha_.toString('dd/MMM'))
-            else:
-                nombres.append(fecha_.toString(' '))
-            contador_datos=contador_datos+1
-            if contador_datos==tope:
-                contador_datos=0
-            fecha = fecha + timedelta(1)
-            if((sismos_procesados+sismos_no_procesados)>maximo):
-                maximo=sismos_procesados+sismos_no_procesados
+        datos_agr = agrupar_estadistica_periodo(
+            resumen, fecha_ini, es_resumen_matriz=es_resumen_matriz, forzar_diario=False
+        )
+        etiquetas_raw = datos_agr["etiquetas"]
+        data = [datos_agr["procesados"], datos_agr["no_procesados"]]
+
+        # Espaciar etiquetas del eje X si hay muchas categorías (ej. 60-90 días)
+        n_cat = len(etiquetas_raw)
+        tope = max(1, int(n_cat / 35) + 1) if n_cat > 35 else 1
+        nombres = [etiquetas_raw[i] if (i % tope == 0) else "" for i in range(n_cat)]
+
         bc = VerticalBarChart()
         bc.x = 50
-        bc.y = maximo
+        bc.y = 10
         bc.height = 112
         bc.width = 500
-        bc.data = data
+        bc.data = data if n_cat > 0 else [[0], [0]]
         bc.strokeColor = colors.black
         bc.valueAxis.valueMin = 0
-        bc.valueAxis.valueMax = maximo+10
-        bc.valueAxis.valueStep = 10
+        bc.valueAxis.valueMax = datos_agr["techo_y"]
+        bc.valueAxis.valueStep = datos_agr["paso_y"]
         bc.categoryAxis.labels.boxAnchor = 'ne'
-        bc.categoryAxis.labels.dx = -8
-        bc.categoryAxis.labels.angle = 90
-        bc.categoryAxis.categoryNames = nombres
+        bc.categoryAxis.labels.dx = -8 if datos_agr["unidad"] == "dia" else 0
+        bc.categoryAxis.labels.angle = 90 if datos_agr["unidad"] == "dia" else 0
+        bc.categoryAxis.categoryNames = nombres if n_cat > 0 else [""]
         bc.categoryAxis.style = 'stacked'
         bc.bars[0].fillColor = colors.darkgreen
-        bc.bars[0].strokeWidth=0.01
+        bc.bars[0].strokeWidth = 0.01
         bc.bars[1].fillColor = colors.darkred
-        bc.bars[1].strokeWidth=0.01
-        if not mostrar_barras:
-            pass
-        else:
+        bc.bars[1].strokeWidth = 0.01
+
+        sufijo_unidad = f" (por {datos_agr['titulo_unidad']})" if datos_agr["unidad"] != "dia" else ""
+        if mostrar_barras:
             dibujo_chart.add(bc)
-            if es_resumen_matriz:  #Reporte general con matriz (Procesados + No procesados FF)
-                dibujo_chart.add(String(185,135,'Estadística de Registros Sísmicos',fontSize=14))
-                dibujo_chart.add(Rect(450,125,6,6,fillColor=colors.darkred))
-                dibujo_chart.add(String(457,125,'No Procesados (FF)',fontSize=10))
-                dibujo_chart.add(Rect(450,115,6,6,fillColor=colors.darkgreen))
-                dibujo_chart.add(String(457,115,'Procesados',fontSize=10))
-            else:  #Reporte Filtrado de acuerdo al mapa de proyecto/institución
-                 dibujo_chart.add(String(185,135,'Estadística de Registros Sísmicos Procesados',fontSize=14))
-        dibujo_chart.drawOn(lienzo, 15,68)
+            if es_resumen_matriz:
+                dibujo_chart.add(String(160, 135, f"Estadística de Registros Sísmicos{sufijo_unidad}", fontSize=13))
+                dibujo_chart.add(Rect(450, 125, 6, 6, fillColor=colors.darkred))
+                dibujo_chart.add(String(457, 125, 'No Procesados (FF)', fontSize=10))
+                dibujo_chart.add(Rect(450, 115, 6, 6, fillColor=colors.darkgreen))
+                dibujo_chart.add(String(457, 115, 'Procesados', fontSize=10))
+            else:
+                dibujo_chart.add(String(145, 135, f"Estadística de Registros Sísmicos Procesados{sufijo_unidad}", fontSize=13))
+        dibujo_chart.drawOn(lienzo, 15, 68)
         return lienzo
+
+
+def exportar_grafico_estadistico_vectorial(
+    ruta_salida: str,
+    resumen,
+    fecha_ini,
+    titulo: str = "",
+    es_resumen_matriz: bool = True,
+    modo_curva_diaria: bool = False,
+) -> dict:
+    """
+    Exporta en formato vectorial (`.svg` o `.pdf`) el gráfico estadístico de eventos
+    `Procesados (SISMOS)` vs `No Procesados (FF)` del período reportado, listo para
+    importar en informes institucionales (Word, LibreOffice, LaTeX, Illustrator).
+
+    Modos soportados:
+      - `modo_curva_diaria=False`: barras apiladas agrupadas automáticamente por
+        Días (<= 93 d), Meses (94–366 d) o Años (> 366 d).
+      - `modo_curva_diaria=True`: curvas diarias continuas de `SISMOS` (verde) y
+        `FF` (rojo) a lo largo de todo el período.
+    """
+    datos_agr = agrupar_estadistica_periodo(
+        resumen, fecha_ini, es_resumen_matriz=es_resumen_matriz, forzar_diario=modo_curva_diaria
+    )
+    etiquetas = datos_agr["etiquetas"]
+    proc = np.array(datos_agr["procesados"], dtype=float)
+    no_proc = np.array(datos_agr["no_procesados"], dtype=float)
+    n_puntos = len(etiquetas)
+    if n_puntos == 0:
+        raise ValueError("No existen datos estadísticos en el período seleccionado para graficar.")
+
+    x = np.arange(n_puntos)
+    fig, ax = plt.subplots(figsize=(10.5, 4.4), dpi=300)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#ffffff")
+
+    if modo_curva_diaria:
+        ax.plot(x, proc, color="#1B5E20", linewidth=1.6, label="Procesados (SISMOS)")
+        ax.fill_between(x, 0, proc, color="#1B5E20", alpha=0.10)
+        if es_resumen_matriz:
+            ax.plot(x, no_proc, color="#B71C1C", linewidth=1.35, alpha=0.9, label="No Procesados (FF)")
+            ax.fill_between(x, 0, no_proc, color="#B71C1C", alpha=0.08)
+        subtitulo_modo = "Serie diaria (curvas)"
+    else:
+        ancho_barra = 0.65 if n_puntos <= 24 else 0.82
+        ax.bar(x, proc, width=ancho_barra, color="#1B5E20", edgecolor="#0D3B12", linewidth=0.3, label="Procesados (SISMOS)")
+        if es_resumen_matriz:
+            ax.bar(
+                x, no_proc, bottom=proc, width=ancho_barra,
+                color="#B71C1C", edgecolor="#6D1010", linewidth=0.3, label="No Procesados (FF)"
+            )
+        # Anotar totales sobre las barras cuando el número de barras permite lectura limpia
+        if n_puntos <= 24:
+            totales_b = proc + no_proc if es_resumen_matriz else proc
+            offset_txt = max(0.3, datos_agr["techo_y"] * 0.015)
+            for xi, tot_v in zip(x, totales_b):
+                if tot_v > 0:
+                    ax.text(xi, tot_v + offset_txt, f"{int(tot_v)}", ha="center", va="bottom", fontsize=7.5, color="#263238")
+        subtitulo_modo = f"Agrupado por {datos_agr['titulo_unidad']}"
+
+    titulo_base = titulo.strip() if titulo else "Estadística de Registros Sísmicos"
+    ax.set_title(f"{titulo_base} — {subtitulo_modo}", fontsize=11.5, fontweight="bold", pad=10, color="#1A237E")
+    ax.set_ylabel("Número de eventos", fontsize=9.5, fontweight="bold", color="#263238")
+    ax.set_xlabel(datos_agr["titulo_unidad"], fontsize=9.5, fontweight="bold", color="#263238")
+
+    # Configurar marcas limpias en eje X
+    paso_x = max(1, int(np.ceil(n_puntos / 24.0)))
+    ticks_x = x[::paso_x]
+    labels_x = [etiquetas[i] for i in ticks_x]
+    ax.set_xticks(ticks_x)
+    rotacion = 45 if (n_puntos > 12 or datos_agr["unidad"] == "dia") else 0
+    ax.set_xticklabels(labels_x, rotation=rotacion, ha="right" if rotacion else "center", fontsize=8)
+
+    ax.set_ylim(0, max(1, datos_agr["techo_y"]))
+    ax.grid(axis="y", linestyle="--", alpha=0.4, color="#90A4AE")
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(loc="upper right", frameon=True, facecolor="#ffffff", edgecolor="#CFD8DC", fontsize=8.5)
+
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(os.path.abspath(ruta_salida)), exist_ok=True)
+    fig.savefig(ruta_salida, bbox_inches="tight", facecolor="#ffffff")
+    plt.close(fig)
+
+    return {
+        "ruta": ruta_salida,
+        "unidad": datos_agr["unidad"],
+        "modo": "curva_diaria" if modo_curva_diaria else "barras",
+        "puntos": n_puntos,
+        "total_procesados": int(proc.sum()),
+        "total_ff": int(no_proc.sum()),
+    }
 
 
 

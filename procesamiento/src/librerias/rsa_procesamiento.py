@@ -196,8 +196,15 @@ def lectura_rsa(archivo, directorio_trabajo, usuario, archivo_rsa_detectado=''):
                             e0 = float(datos_[10])
 
                         if datos_[0] == 'event':
-                            id_sismo = '20' + sismo_aux[0:10] + '00'
-                            anio_sismo = 2000 + int(datos_[3])
+                            yy_rsa = int(datos_[3])
+                            if yy_rsa >= 100:
+                                anio_sismo = yy_rsa
+                            elif yy_rsa >= 80:
+                                anio_sismo = 1900 + yy_rsa
+                            else:
+                                anio_sismo = 2000 + yy_rsa
+                            siglo_sismo = f"{anio_sismo // 100:02d}"
+                            id_sismo = siglo_sismo + sismo_aux[0:10] + '00'
                             mes_sismo = int(datos_[4])
                             dia_sismo = int(datos_[5])
                             hora_sismo = int(datos_[6])
@@ -955,7 +962,8 @@ def _normalizar_clave_evento_reconstruccion(nombre_evento: str) -> str:
     """
     base = Path(str(nombre_evento).strip()).stem.replace('_', '')
     if len(base) == 12 and base.isdigit():
-        return '20' + base
+        siglo = '19' if int(base[:2]) >= 80 else '20'
+        return siglo + base
     return base
 
 
@@ -972,9 +980,11 @@ def _normalizar_nombre_evento_4d(nombre_evento: str) -> str:
     stem = p.stem
     sufijo = p.suffix
     if len(stem) == 13 and stem[6] == '_' and stem[:6].isdigit() and stem[7:13].isdigit():
-        return f"20{stem}{sufijo}"
+        siglo = '19' if int(stem[:2]) >= 80 else '20'
+        return f"{siglo}{stem}{sufijo}"
     if len(stem) == 12 and stem.isdigit():
-        return f"20{stem[:6]}_{stem[6:12]}{sufijo}"
+        siglo = '19' if int(stem[:2]) >= 80 else '20'
+        return f"{siglo}{stem[:6]}_{stem[6:12]}{sufijo}"
     return texto
 
 

@@ -138,12 +138,20 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
         banderas.get('graficar_todas_estaciones_mseed', (mapa_ == 1))
         if isinstance(banderas, dict) else (mapa_ == 1)
     )
-    # Conteo previo de eventos únicos válidos para progreso exacto
+    # Conteo previo de eventos únicos válidos con forma de onda (.sis) para progreso exacto
     eventos_unicos_prev = set()
     for fila_p in catalogo:
-        if not fila_p or fila_p[IDX_EVENTO] == 'ruta' or str(fila_p[IDX_FUENTE]).strip() in ('Ruido', 'CONTROL'):
+        if not fila_p or len(fila_p) <= IDX_EVENTO:
             continue
-        eventos_unicos_prev.add(fila_p[IDX_EVENTO])
+        ruta_p = str(fila_p[IDX_EVENTO]).strip()
+        if (
+            not ruta_p
+            or ruta_p in ('ruta', '-')
+            or not ruta_p.lower().endswith('.sis')
+            or str(fila_p[IDX_FUENTE]).strip() in ('Ruido', 'CONTROL')
+        ):
+            continue
+        eventos_unicos_prev.add(ruta_p)
     total_ev_imp = max(1, len(eventos_unicos_prev))
     ev_procesados = 0
 
@@ -154,19 +162,41 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
         #### SISMOGRAMAS
         ####################################################################
         
-        if catalogo[indice]==[] or catalogo[indice][IDX_EVENTO]=='ruta' or str(catalogo[indice][IDX_FUENTE]).strip() in ('Ruido', 'CONTROL'):
+        if (
+            catalogo[indice]==[]
+            or len(catalogo[indice]) <= IDX_EVENTO
+            or str(catalogo[indice][IDX_FUENTE]).strip() in ('Ruido', 'CONTROL')
+        ):
             indice=indice+1
             continue
+
+        evento_catalogo_sis=str(catalogo[indice][IDX_EVENTO]).strip()
+        # Eventos solo de catálogo (históricos o redes externas sin archivo .sis) no tienen hojas de señales
+        if not evento_catalogo_sis or evento_catalogo_sis in ('ruta', '-') or not evento_catalogo_sis.lower().endswith('.sis'):
+            indice=indice+1
+            continue
+
+        try:
+            directorios=obtener_directorios(evento_catalogo_sis)
+        except ValueError:
+            indice=indice+1
+            continue
+
+        archivo_csv=directorio+'/'+directorios['archivo_csv']
+        if not os.path.isfile(archivo_csv):
+            indice=indice+1
+            continue
+
         ev_procesados += 1
         if etapa_callback is not None:
             etapa_callback(
                 2, 4,
                 "Etapa 2/4: Generando hojas de señales y acelerogramas...",
                 min(ev_procesados, total_ev_imp), total_ev_imp,
-                f"Sismo {ev_procesados}/{total_ev_imp}: {catalogo[indice][IDX_EVENTO]}",
+                f"Sismo {ev_procesados}/{total_ev_imp}: {evento_catalogo_sis}",
             )
-        print("Graficando:  ",catalogo[indice][IDX_EVENTO])
-        lienzo.drawString(50,850,'EVENTO: '+catalogo[indice][IDX_EVENTO])
+        print("Graficando:  ",evento_catalogo_sis)
+        lienzo.drawString(50,850,'EVENTO: '+evento_catalogo_sis)
         evento_catalogo=catalogo[indice]  #Variable que tiene la información principal del evento a imprimir, no importa la fuente ni si es reportado o no.
         ayuda=0
         evento_generar=[]   #Uno o mas vectores que tienen los datos para imprimir, sea la RSA, otras redes o los reportados.  Es para montar la información en un solo reporte
@@ -174,23 +204,21 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
             evento_generar.append([])#Si no es de la red, se incrementa un vacio en el generador de de eventos, esto para LA USGS o La IGPEN o los no reportados
             ayuda=1
         evento_generar.append(catalogo[indice])#EL evento a generar se toma del catalogo sísmico.
-        evento_catalogo_sis=catalogo[indice][IDX_EVENTO]
         indice_evento=indice
         for j in range(indice+1, len(catalogo)):
-            if catalogo[j]==[]:
+            if catalogo[j]==[] or len(catalogo[j]) <= IDX_EVENTO:
                 continue
-            if evento_catalogo_sis==catalogo[j][IDX_EVENTO]:
+            if evento_catalogo_sis==str(catalogo[j][IDX_EVENTO]).strip():
                 evento_generar.append(catalogo[j])
         indice=indice+len(evento_generar)-ayuda
         # En evento _generar se tiene los datos a desplegarse en el reporte, sean de la RSA como de otras redes.
-        directorios=obtener_directorios(evento_catalogo_sis)
-        archivo_csv=directorio+'/'+directorios['archivo_csv']
         eventos_a_graficar=[]
         evento_tipo_actual = ""
+        evento = None
         with open(archivo_csv,newline='') as f:
             eventos_dia=csv.reader(f,delimiter=';',quotechar=';')
             for evento in eventos_dia:
-                if evento[1]==evento_catalogo_sis:
+                if len(evento) > 1 and evento[1]==evento_catalogo_sis:
                     evento_tipo_actual = str(evento[2]).strip() if len(evento) > 2 else ""
                     if usar_todas_estaciones:
                         #eventos_a_graficar - > marca todas las estaciones con señales mseed
@@ -204,7 +232,7 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
                         #eventos_a_graficar - > marca las estaciones habilitadas en el punto de interés                        
                         eventos_a_graficar=marcar_impresiones(evento,estaciones_informe,tipo_canal,mapa_)
                     break
-        if evento_tipo_actual in ('Ruido', 'CONTROL'):
+        if evento_tipo_actual in ('Ruido', 'CONTROL') or not eventos_a_graficar or evento is None:
             continue
         trCanal=leer_mseed(directorio+directorios['archivo_referencia'],1)
         contador=0
@@ -246,7 +274,7 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
             suf2_cat = ''
         for i in range(0,len(eventos_a_graficar)):
             catalogo_=convertir_lista(catalogo[indice_evento])
-            if trCanal[i] and len(trCanal[i]) > 0 and tipo_canal[i]=='ACELEROGRAFICO' and eventos_a_graficar[i]:
+            if trCanal[i] and len(trCanal[i]) >= 3 and tipo_canal[i]=='ACELEROGRAFICO' and eventos_a_graficar[i]:
                 ruta_ms_cat = None
                 if i < len(cods_est_cat) and dir_ev_cat:
                     p4_c = os.path.join(dir_ev_cat, cods_est_cat[i] + suf4_cat)
@@ -259,7 +287,7 @@ def imprimir_catalogo(catalogo,arbol,lienzo,directorio,estaciones_informe,tipo_c
                 if maximos!=[]:
                     xxx=[catalogo[indice_evento][IDX_EVENTO]]
                     xxx.append(maximos)
-                maximos_reporte.append(xxx)            
+                    maximos_reporte.append(xxx)            
     print("Maximos reporte:",maximos_reporte)
     return maximos_reporte
 
@@ -648,6 +676,308 @@ def responsables_tiempos_(lienzo, resumen_responsables, modo_reporte, banderas=N
 
 
 # ==========================================================================================
+# 4.5) RESUMEN DE EVENTOS RSA POR ESTRATO DE PROFUNDIDAD Y UNIDAD DE PERÍODO
+# ==========================================================================================
+_MESES_ES_CORTO = (
+    "", "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+)
+_MESES_ES_LARGO = (
+    "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+)
+
+
+def _a_fecha_calendario(valor):
+    """Convierte datetime / date / UTCDateTime / QDate a `datetime.date` o None."""
+    from datetime import date, datetime
+    if valor is None:
+        return None
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    if hasattr(valor, "toPyDate"):
+        try:
+            return valor.toPyDate()
+        except Exception:
+            pass
+    if hasattr(valor, "year") and hasattr(valor, "month") and hasattr(valor, "day"):
+        try:
+            return date(int(valor.year), int(valor.month), int(valor.day))
+        except Exception:
+            pass
+    return None
+
+
+def construir_resumen_profundidad_rsa(catalogo: list, fecha_ini=None, fecha_fin=None) -> dict:
+    """
+    Construye el resumen tabular de eventos de la RSA clasificados por profundidad:
+      - Superficial: < 40 km
+      - Mediana profundidad: 40 a 70 km
+      - Profundo: > 70 km
+
+    Agrupa automáticamente según la extensión del período (`fecha_ini` a `fecha_fin`):
+      - > 366 días (abarca más de 1 año, aunque los extremos sean parciales): por **Años**
+      - 32 a 366 días (trimestres, semestres, 1 año completo, etc.): por **Meses**
+      - <= 31 días (1 mes entero, 1 semana o pocos días): por **Días**
+
+    Retorna diccionario con:
+      'unidad': 'anio' | 'mes' | 'dia'
+      'titulo_unidad': 'Año' | 'Mes' | 'Día'
+      'filas': [[etiqueta, sup, med, pro, total], ...]
+      'totales': [sup_total, med_total, pro_total, total_general]
+      'tabla_csv': [cabecera, *filas_str, fila_total_str]
+    """
+    from datetime import date, timedelta
+
+    d_ini = _a_fecha_calendario(fecha_ini)
+    d_fin = _a_fecha_calendario(fecha_fin)
+
+    # Extraer eventos válidos de la RSA con fecha y estrato de profundidad
+    eventos_rsa = []
+    fechas_encontradas = []
+    for fila in (catalogo or []):
+        if not fila or len(fila) <= IDX_FUENTE:
+            continue
+        id_s = str(fila[IDX_INDICE]).strip()
+        if id_s in ("Id", "id", "00000000000000", ""):
+            continue
+        fuente_u = str(fila[IDX_FUENTE]).strip().upper()
+        if not fuente_u.startswith("RSA"):
+            continue
+        try:
+            anio = int(str(fila[IDX_ANIO]).strip())
+            mes = int(str(fila[IDX_MES]).strip())
+            dia = int(str(fila[IDX_DIA]).strip())
+            f_ev = date(anio, mes, dia)
+            prof = abs(float(str(fila[IDX_PROFUNDIDAD]).strip()))
+        except (ValueError, TypeError):
+            continue
+        fechas_encontradas.append(f_ev)
+        if prof < 40.0:
+            estrato = 0  # Superficial
+        elif prof <= 70.0:
+            estrato = 1  # Mediana profundidad
+        else:
+            estrato = 2  # Profundo
+        eventos_rsa.append((f_ev, estrato))
+
+    if d_ini is None or d_fin is None:
+        if fechas_encontradas:
+            d_ini = d_ini or min(fechas_encontradas)
+            d_fin = d_fin or max(fechas_encontradas)
+        else:
+            hoy = date.today()
+            d_ini = d_ini or hoy
+            d_fin = d_fin or hoy
+    if d_fin < d_ini:
+        d_ini, d_fin = d_fin, d_ini
+
+    dias_rango = (d_fin - d_ini).days + 1
+    if dias_rango > 366:
+        unidad = "anio"
+        titulo_unidad = "Año"
+        claves = list(range(d_ini.year, d_fin.year + 1))
+        etiquetas = {}
+        for y in claves:
+            m_a = d_ini.month if y == d_ini.year else 1
+            m_b = d_fin.month if y == d_fin.year else 12
+            if m_a == 1 and m_b == 12:
+                etiquetas[y] = str(y)
+            else:
+                etiquetas[y] = f"{y} ({_MESES_ES_CORTO[m_a]}–{_MESES_ES_CORTO[m_b]})"
+        key_fn = lambda f: f.year
+    elif dias_rango > 31:
+        unidad = "mes"
+        titulo_unidad = "Mes"
+        claves = []
+        y_cur, m_cur = d_ini.year, d_ini.month
+        while (y_cur, m_cur) <= (d_fin.year, d_fin.month):
+            claves.append((y_cur, m_cur))
+            m_cur += 1
+            if m_cur > 12:
+                m_cur = 1
+                y_cur += 1
+        etiquetas = {k: f"{_MESES_ES_LARGO[k[1]]} {k[0]}" for k in claves}
+        key_fn = lambda f: (f.year, f.month)
+    else:
+        unidad = "dia"
+        titulo_unidad = "Día"
+        claves = []
+        cur = d_ini
+        while cur <= d_fin:
+            claves.append(cur)
+            cur += timedelta(days=1)
+        etiquetas = {k: k.strftime("%Y-%m-%d") for k in claves}
+        key_fn = lambda f: f
+
+    conteos = {k: [0, 0, 0] for k in claves}
+    for f_ev, est in eventos_rsa:
+        if f_ev < d_ini or f_ev > d_fin:
+            continue
+        k = key_fn(f_ev)
+        if k in conteos:
+            conteos[k][est] += 1
+
+    filas = []
+    tot_sup = tot_med = tot_pro = 0
+    for k in claves:
+        s, m, p = conteos[k]
+        t = s + m + p
+        tot_sup += s
+        tot_med += m
+        tot_pro += p
+        filas.append([etiquetas[k], s, m, p, t])
+
+    tot_gen = tot_sup + tot_med + tot_pro
+    cabecera_csv = [
+        "Período",
+        "Superficial (<40 km)",
+        "Mediana (40-70 km)",
+        "Profundo (>70 km)",
+        "Total RSA",
+    ]
+    tabla_csv = [cabecera_csv]
+    for et, s, m, p, t in filas:
+        tabla_csv.append([et, str(s), str(m), str(p), str(t)])
+    tabla_csv.append(["Total", str(tot_sup), str(tot_med), str(tot_pro), str(tot_gen)])
+
+    return {
+        "unidad": unidad,
+        "titulo_unidad": titulo_unidad,
+        "filas": filas,
+        "totales": [tot_sup, tot_med, tot_pro, tot_gen],
+        "tabla_csv": tabla_csv,
+    }
+
+
+def dibujar_tabla_resumen_profundidad_rsa(
+    lienzo,
+    resumen_prof: dict,
+    titulo_hoja: str,
+    subtitulo_reporte: str,
+    marca_agua_tabla=(120, 450, 400, 200),
+):
+    """
+    Dibuja en ReportLab la tabla resumen de sismos RSA por estrato de profundidad
+    (Superficial <40 km, Mediana 40-70 km, Profundo >70 km y Total RSA) agrupados
+    por la unidad de tiempo del período (Año, Mes o Día), con paginación automática.
+    """
+    if not resumen_prof or not resumen_prof.get("filas"):
+        return lienzo
+
+    filas = resumen_prof["filas"]
+    tot_sup, tot_med, tot_pro, tot_gen = resumen_prof["totales"]
+    titulo_unidad = resumen_prof.get("titulo_unidad", "Período")
+
+    x0 = 55
+    anchos = (145, 95, 95, 90, 65)
+    ancho_total = sum(anchos)
+    alto_fila = 16
+    filas_por_pagina = 36
+
+    def _iniciar_pagina():
+        lienzo.showPage()
+        formato(marca_agua_tabla, A4, titulo_hoja, subtitulo_reporte, 0, lienzo)
+        y_tit = 740
+        lienzo.setFillColor(colors.HexColor("#1565C0"))
+        lienzo.setFont("Helvetica-Bold", 11)
+        lienzo.drawString(x0, y_tit, f"RESUMEN DE EVENTOS RSA POR PROFUNDIDAD (agrupado por {titulo_unidad})")
+        y_cab = y_tit - 24
+        # Fondo cabecera
+        lienzo.setFillColor(colors.HexColor("#E3F2FD"))
+        lienzo.setStrokeColor(colors.HexColor("#90CAF9"))
+        lienzo.setLineWidth(0.6)
+        lienzo.rect(x0, y_cab - 4, ancho_total, alto_fila + 4, stroke=1, fill=1)
+        lienzo.setFillColor(colors.black)
+        lienzo.setFont("Helvetica-Bold", 8.5)
+        encabezados = [
+            titulo_unidad,
+            "Superficial (<40 km)",
+            "Mediana (40–70 km)",
+            "Profundo (>70 km)",
+            "Total RSA",
+        ]
+        cx = x0
+        for j, (txt, w) in enumerate(zip(encabezados, anchos)):
+            if j == 0:
+                lienzo.drawString(cx + 6, y_cab + 2, txt)
+            else:
+                lienzo.drawCentredString(cx + w / 2.0, y_cab + 2, txt)
+            cx += w
+        return y_cab - alto_fila - 2
+
+    y_actual = _iniciar_pagina()
+    en_pagina = 0
+    for idx_f, (etiqueta, s, m, p, t) in enumerate(filas):
+        if en_pagina >= filas_por_pagina:
+            y_actual = _iniciar_pagina()
+            en_pagina = 0
+
+        if idx_f % 2 == 1:
+            lienzo.setFillColor(colors.HexColor("#F8F9FA"))
+            lienzo.rect(x0, y_actual - 3, ancho_total, alto_fila, stroke=0, fill=1)
+
+        lienzo.setStrokeColor(colors.HexColor("#E0E0E0"))
+        lienzo.setLineWidth(0.3)
+        lienzo.line(x0, y_actual - 3, x0 + ancho_total, y_actual - 3)
+
+        lienzo.setFillColor(colors.black)
+        lienzo.setFont("Helvetica", 8.5)
+        cx = x0
+        vals = (str(etiqueta), str(s), str(m), str(p), str(t))
+        for j, (val, w) in enumerate(zip(vals, anchos)):
+            if j == 0:
+                lienzo.drawString(cx + 6, y_actual + 1, val)
+            else:
+                if j == 4:
+                    lienzo.setFont("Helvetica-Bold", 8.5)
+                lienzo.drawCentredString(cx + w / 2.0, y_actual + 1, val)
+                if j == 4:
+                    lienzo.setFont("Helvetica", 8.5)
+            cx += w
+
+        y_actual -= alto_fila
+        en_pagina += 1
+
+    # Fila de Totales
+    if en_pagina >= filas_por_pagina:
+        y_actual = _iniciar_pagina()
+
+    lienzo.setFillColor(colors.HexColor("#E8EAF6"))
+    lienzo.setStrokeColor(colors.HexColor("#3F51B5"))
+    lienzo.setLineWidth(0.8)
+    lienzo.rect(x0, y_actual - 4, ancho_total, alto_fila + 2, stroke=1, fill=1)
+
+    lienzo.setFillColor(colors.black)
+    lienzo.setFont("Helvetica-Bold", 9)
+    cx = x0
+    tot_vals = ("TOTAL", str(tot_sup), str(tot_med), str(tot_pro), str(tot_gen))
+    for j, (val, w) in enumerate(zip(tot_vals, anchos)):
+        if j == 0:
+            lienzo.drawString(cx + 6, y_actual + 1, val)
+        else:
+            lienzo.drawCentredString(cx + w / 2.0, y_actual + 1, val)
+        cx += w
+
+    # Línea de porcentajes debajo de la tabla
+    if tot_gen > 0:
+        pct_s = 100.0 * tot_sup / tot_gen
+        pct_m = 100.0 * tot_med / tot_gen
+        pct_p = 100.0 * tot_pro / tot_gen
+        lienzo.setFont("Helvetica", 8.5)
+        lienzo.setFillColor(colors.HexColor("#37474F"))
+        lienzo.drawString(
+            x0,
+            y_actual - 20,
+            f"Distribución RSA: Superficial {pct_s:.1f}%  |  Mediana profundidad {pct_m:.1f}%  |  Profundo {pct_p:.1f}%  (N = {tot_gen})",
+        )
+
+    return lienzo
+
+
+# ==========================================================================================
 # 5) NUEVA FUNCIÓN: reporte_resumen_modos (núcleo gobernado por 'modo_reporte')
 #    - Reemplaza a tu 'reporte_resumen' actual (puedes renombrarla si lo prefieres).
 #    - Firma explícita con 'modo_reporte', 'bandera_firma' y 'bandera_relleno' externos.
@@ -806,11 +1136,10 @@ def reporte_resumen_modos(
             )
 
         if banderas['mostrar_tabla_resumen']:
-
+            marca_agua_tabla = (120,450,400,200)
             contador_linea = 0
             loc_centrada = (73,107,122,140,153,171,190,220,245,271,295,320,360)
             localizacion = (46,105,126,142,158,173,188,212,239,268,293,322,350)
-            marca_agua_tabla = (120,450,400,200)
 
             for evento_catalogo in catalogo_trabajo:
                 if not evento_catalogo:

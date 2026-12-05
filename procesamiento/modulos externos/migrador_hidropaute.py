@@ -60,9 +60,9 @@ from PyQt5.QtWidgets import (
 # Conexión directa a las librerías existentes de procesamiento/src/librerias
 # ---------------------------------------------------------------------------
 RUTA_ESTE = Path(__file__).resolve()
-RUTA_REPO = RUTA_ESTE.parent.parent
-RUTA_PROC_LIBS = str(RUTA_REPO / "procesamiento" / "src" / "librerias")
-RUTA_PROC_DATOS = str(RUTA_REPO / "procesamiento" / "datos")
+RUTA_PROCESAMIENTO = RUTA_ESTE.parent.parent
+RUTA_PROC_LIBS = str(RUTA_PROCESAMIENTO / "src" / "librerias")
+RUTA_PROC_DATOS = str(RUTA_PROCESAMIENTO / "datos")
 
 if RUTA_PROC_LIBS not in sys.path:
     sys.path.insert(0, RUTA_PROC_LIBS)
@@ -250,6 +250,95 @@ def decodificar_sis_a_mseed(
         res['mseed_creados'] += 1
 
     return res
+
+
+def sanear_estaciones_csv_hidropaute(ruta_est_csv: str, parametros: dict) -> bool:
+    """
+    Sanea un archivo `*_estaciones.csv` dentro de `HIDROPAUTE\\DIA` reemplazando
+    valores inválidos/placeholder (`___.__`, `__.__`, `____`, `__`, `__._`) en
+    longitud, latitud, altura, ganancia y filtro por las coordenadas oficiales
+    de `procesamiento/datos/estaciones.csv` (`lon*10000`, `lat*10000`, `alt`).
+
+    Retorna True si el archivo fue modificado.
+    """
+    if not ruta_est_csv or not os.path.isfile(ruta_est_csv):
+        return False
+
+    filas = lectura_archivo(ruta_est_csv) or []
+    if not filas:
+        return False
+
+    codigos = parametros.get('CODIGO', [])
+    longitudes = parametros.get('LONGITUD', [])
+    latitudes = parametros.get('LATITUD', [])
+    altitudes = parametros.get('ALTITUD', parametros.get('ELEVACION', []))
+    mapa_coords = {}
+    for idx, cod in enumerate(codigos):
+        c = str(cod).strip().upper()
+        if not c:
+            continue
+        try:
+            lon_i = int(round(float(longitudes[idx]) * 10000.0)) if idx < len(longitudes) else 0
+            lat_i = int(round(float(latitudes[idx]) * 10000.0)) if idx < len(latitudes) else 0
+            alt_i = int(round(float(altitudes[idx]))) if idx < len(altitudes) else 0
+            mapa_coords[c] = (str(lon_i), str(lat_i), str(alt_i))
+        except (ValueError, TypeError):
+            continue
+
+    def _es_entero_valido(txt: str) -> bool:
+        s = str(txt).strip()
+        if not s or '_' in s:
+            return False
+        try:
+            int(s)
+            return True
+        except ValueError:
+            return False
+
+    def _es_numero_valido(txt: str) -> bool:
+        s = str(txt).strip()
+        if not s or '_' in s:
+            return False
+        try:
+            float(s)
+            return True
+        except ValueError:
+            return False
+
+    modificado = False
+    filas_nuevas = []
+    for idx_f, fila in enumerate(filas):
+        nueva = list(fila)
+        # Conservar cabecera intacta
+        if idx_f == 0 and len(nueva) >= 4 and 'longitud' in str(nueva[3]).lower():
+            filas_nuevas.append(nueva)
+            continue
+
+        if len(nueva) >= 8:
+            cod_est = str(nueva[2]).strip().upper()
+            lon_def, lat_def, alt_def = mapa_coords.get(cod_est, ('0', '0', '0'))
+
+            if not _es_entero_valido(nueva[3]):
+                nueva[3] = lon_def
+                modificado = True
+            if not _es_entero_valido(nueva[4]):
+                nueva[4] = lat_def
+                modificado = True
+            if not _es_entero_valido(nueva[5]):
+                nueva[5] = alt_def
+                modificado = True
+            if not _es_numero_valido(nueva[6]):
+                nueva[6] = '0'
+                modificado = True
+            if not _es_numero_valido(nueva[7]):
+                nueva[7] = '0'
+                modificado = True
+
+        filas_nuevas.append(nueva)
+
+    if modificado:
+        escritura_archivo(ruta_est_csv, filas_nuevas)
+    return modificado
 
 
 def sanear_csv_preliminar_hidropaute(ruta_csv: str, parametros: dict) -> int:
@@ -726,6 +815,8 @@ def reparar_y_completar_hidropaute_dia(
                 res['estaciones_copiados'] += 1
             except OSError:
                 pass
+        if os.path.isfile(ruta_est):
+            sanear_estaciones_csv_hidropaute(ruta_est, parametros)
 
         necesita_reconstruir = (
             not os.path.isfile(ruta_xml)
@@ -865,6 +956,8 @@ class HiloMigradorHidropaute(QThread):
             try:
                 dirs = obtener_directorios(archivo_base)
                 validar_destino_hidropaute(self.dir_base_hp, dirs)
+                if dirs.get('archivo_estaciones') and os.path.isfile(dirs['archivo_estaciones']):
+                    sanear_estaciones_csv_hidropaute(dirs['archivo_estaciones'], parametros)
                 toks = sanear_csv_preliminar_hidropaute(dirs.get('archivo_csv', ''), parametros)
                 toks_tot += toks
                 r_dia = reconstruir_eventos_dia(

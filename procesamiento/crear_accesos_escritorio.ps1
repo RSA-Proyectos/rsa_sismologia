@@ -130,18 +130,7 @@ Crear-AccesoDirecto `
     -Descripcion "Abre la carpeta raiz del modulo procesamiento" `
     -Icono $IconoDir
 
-# Acceso directo a Migrador HIDROPAUTE (si existe en el repositorio)
-$BatHidropaute = Join-Path $DirRepo "hidropaute\migrador_hidropaute.bat"
-if (Test-Path $BatHidropaute) {
-    Crear-AccesoDirecto `
-        -RutaLnk (Join-Path $CarpetaAccesos "Migrador HIDROPAUTE.lnk") `
-        -Destino $BatHidropaute `
-        -DirTrabajo (Join-Path $DirRepo "hidropaute") `
-        -Descripcion "Migrador independiente HIDROPAUTE / CELEC hacia HIDROPAUTE\DIA" `
-        -Icono $IconoRSA
-}
-
-# Accesos directos de Modulos Externos
+# Accesos directos de Modulos Externos (todos centralizados en procesamiento\modulos externos)
 $DirModExt = Join-Path $DirProc "modulos externos"
 if (Test-Path $DirModExt) {
     $CarpetaModExt = Join-Path $CarpetaAccesos "Modulos_Externos"
@@ -149,24 +138,31 @@ if (Test-Path $DirModExt) {
         New-Item -ItemType Directory -Path $CarpetaModExt -Force | Out-Null
     }
     $MapaModExt = @(
-        @{ Lnk = "Arbol de Directorios.lnk";                 Bat = "Arbol_Directorios.bat";        Desc = "Explorador de arbol de directorios RSA" },
-        @{ Lnk = "Caudales y Filtraciones.lnk";              Bat = "Caudales_Filtraciones.bat";    Desc = "Analisis de caudales y filtraciones" },
-        @{ Lnk = "Consolidacion MSEED (Acelerografos).lnk";  Bat = "Consolidacion_MSEED.bat";      Desc = "Consolidacion MSEED de acelerografos" },
-        @{ Lnk = "Correccion EVT por Reseteo.lnk";           Bat = "Correccion_EVT_Reseteo.bat";   Desc = "Correccion de archivos EVT por reseteo" },
-        @{ Lnk = "Generar Shape.lnk";                        Bat = "Generar_Shape.bat";            Desc = "Generador de shapefiles GIS desde catalogo CSV" },
-        @{ Lnk = "Insercion de Estaciones EVT.lnk";          Bat = "Insercion_Estaciones_EVT.bat"; Desc = "Insercion de disparos EVT de acelerografos" },
-        @{ Lnk = "Niveles de Embalses.lnk";                  Bat = "Niveles_Embalses.bat";         Desc = "Analisis de niveles de embalses" },
-        @{ Lnk = "Vigilante de Caudales.lnk";                Bat = "Vigilante_Caudales.bat";       Desc = "Vigilante en bandeja del sistema para caudales" }
+        @{ Lnk = "Arbol de Directorios.lnk";                 Bat = "Arbol_Directorios.bat";        Ico = "arbol_dir.ico";            Desc = "Explorador de arbol de directorios RSA" },
+        @{ Lnk = "Caudales y Filtraciones.lnk";              Bat = "Caudales_Filtraciones.bat";    Ico = "agua_caudales.ico";        Desc = "Analisis de caudales y filtraciones" },
+        @{ Lnk = "Consolidacion MSEED (Acelerografos).lnk";  Bat = "Consolidacion_MSEED.bat";      Ico = "mseed.ico";                Desc = "Consolidacion MSEED de acelerografos" },
+        @{ Lnk = "Correccion EVT por Reseteo.lnk";           Bat = "Correccion_EVT_Reseteo.bat";   Ico = "evt.ico";                  Desc = "Correccion de archivos EVT por reseteo" },
+        @{ Lnk = "Generar Shape.lnk";                        Bat = "Generar_Shape.bat";            Ico = "gis_shape.ico";            Desc = "Generador de shapefiles GIS desde catalogo CSV" },
+        @{ Lnk = "Insercion de Estaciones EVT.lnk";          Bat = "Insercion_Estaciones_EVT.bat"; Ico = "evt.ico";                  Desc = "Insercion de disparos EVT de acelerografos" },
+        @{ Lnk = "Niveles de Embalses.lnk";                  Bat = "Niveles_Embalses.bat";         Ico = "embalses.ico";             Desc = "Analisis de niveles de embalses" },
+        @{ Lnk = "Vigilante de Caudales.lnk";                Bat = "Vigilante_Caudales.bat";       Ico = "agua_caudales.ico";        Desc = "Vigilante en bandeja del sistema para caudales" },
+        @{ Lnk = "Migrador HIDROPAUTE.lnk";                  Bat = "migrador_hidropaute.bat";      Ico = "migrador_hidropaute.ico";  Desc = "Migrador HIDROPAUTE / CELEC hacia HIDROPAUTE\DIA" },
+        @{ Lnk = "Migrador Historico RSA (1995-2002).lnk";   Bat = "migrador_historico_rsa.bat";   Ico = "migrador_historico.ico";   Desc = "Migrador de datos historicos RSA (1995-2002: WVA, PC-SUDS, SIS) hacia DIA 4D" },
+        @{ Lnk = "Acel RSA (Acelerografos).lnk";             Bat = "Acel_RSA.bat";                 Ico = "acel_rsa.ico";             Desc = "Suite de acelerografos Kinemetrics - Acel RSA" },
+        @{ Lnk = "QuickTalk RSA.lnk";                        Bat = "QuickTalk_RSA.bat";            Ico = "quicktalk_rsa.ico";        Desc = "Comunicacion directa QuickTalk RSA" },
+        @{ Lnk = "Entorno HYPO.lnk";                         Bat = "Entorno_HYPO.bat";             Ico = "hypo.ico";                 Desc = "Entorno de localizacion sismica HYPO / FastHypo" }
     )
     foreach ($item in $MapaModExt) {
         $rutaBat = Join-Path $DirModExt $item.Bat
         if (Test-Path $rutaBat) {
+            $iconoItem = Join-Path $DirIconos $item.Ico
+            if (-not (Test-Path $iconoItem)) { $iconoItem = $IconoRSA }
             Crear-AccesoDirecto `
                 -RutaLnk (Join-Path $CarpetaModExt $item.Lnk) `
                 -Destino $rutaBat `
                 -DirTrabajo $DirModExt `
                 -Descripcion $item.Desc `
-                -Icono $IconoRSA
+                -Icono $iconoItem
         }
     }
 }

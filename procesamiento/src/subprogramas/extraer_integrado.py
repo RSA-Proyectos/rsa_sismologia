@@ -19,11 +19,13 @@ if ruta_librerias not in sys.path:
     sys.path.insert(0, ruta_librerias)
 
 
+import math
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (QMainWindow, QVBoxLayout, QHBoxLayout, QWidget, 
-                             QLabel, QMessageBox, QCheckBox, QPushButton)
+from PyQt5.QtWidgets import (QMainWindow, QVBoxLayout, QHBoxLayout, QGridLayout,
+                             QWidget, QLabel, QMessageBox, QCheckBox,
+                             QPushButton, QScrollArea, QFrame)
 
 
 from PyQt5 import uic
@@ -717,150 +719,500 @@ class Extraer_evento(QWidget):
                 pass
         event.accept()
 
+def _distancia_haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calcula la distancia geodésica aproximada en kilómetros entre dos coordenadas (grados)."""
+    radio_tierra_km = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2.0) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2.0) ** 2
+    )
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return radio_tierra_km * c
+
+
 class estaciones_(QDialog):
 
     def __init__(self, hab_grafico, estaciones_eventos, filtros, parent=None):
         super().__init__(parent)
         self.parent = parent
         self.parametros = parametros_estaciones()
-        self.estaciones_eventos = estaciones_eventos
+        self.estaciones_eventos = list(estaciones_eventos)
         self.filtros = filtros
         self.numero_estaciones = len(self.estaciones_eventos)
         self.hab_grafico = hab_grafico
+        self._actualizando_ui = False
+        self._estacion_referencia_cercanas = None
+
         secundaria_ui = os.path.join(ruta_ui, "secundaria.ui")
-        uic.loadUi(secundaria_ui, self)
-        self.setFixedSize(600, 600)
+        if os.path.isfile(secundaria_ui):
+            uic.loadUi(secundaria_ui, self)
+        self.setWindowTitle("Selección de Estaciones y Filtros")
+        self.resize(650, 620)
+        self.setMinimumSize(620, 460)
 
-
-
-
-        self.ck_box_hab_canal={}
-        self.lbl_nombre={}
-        self.lbl_codigo={}
         self.ck_box_hab_canal = {}
+        self.lbl_nombre = {}
+        self.lbl_codigo = {}
         self.ck_box_filtro = {}
-        nombre_canal_total_=self.parametros['NOMBRE']
-        nombre_canal=self.parametros['CODIGO']
-        componente_canal=self.parametros['COMPONENTE']
-        self.lbl_grafico_0=QLabel("ESTACIONL",self)
-        self.lbl_grafico_0.setGeometry(40, 20, 61, 16)  #setGeometry(x, y, width, height)
-        self.lbl_grafico_1=QLabel("CÓDIGO",self)
-        self.lbl_grafico_1.setGeometry(138, 20, 50, 16)
-        self.lbl_grafico_2=QLabel("PLOT",self)
-        self.lbl_grafico_2.setGeometry(204, 20, 51, 16)
-        self.lbl_grafico_3=QLabel("CANAL",self)
-        self.lbl_grafico_3.setGeometry(250, 20, 51, 16)
-        self.lbl_grafico_4=QLabel("FILTRO",self)
-        self.lbl_grafico_4.setGeometry(312, 20, 51, 16)
-        self.lbl_grafico_5=QLabel("ORDEN",self)
-        self.lbl_grafico_5.setGeometry(360, 20, 51, 16)
-        self.lbl_grafico_6=QLabel("f inf.",self)
-        self.lbl_grafico_6.setGeometry(403, 20, 51, 16)
-        self.lbl_grafico_7=QLabel("f sup.",self)
-        self.lbl_grafico_7.setGeometry(442, 20, 51, 16)
+        self.spbox_fil_orden = {}
+        self.spbox_fil_finf = {}
+        self.spbox_fil_fsup = {}
+        self.spbox_canal = {}
 
-        self.spbox_fil_orden={}
-        self.spbox_fil_finf={}
-        self.spbox_fil_fsup={}
-        self.spbox_canal={}
-        lista_estaciones=[]
-        for i in range(0, self.numero_estaciones):
-            canal_=int(self.estaciones_eventos[i])
-            lista_estaciones.append(nombre_canal_total_[canal_])
-            self.lbl_nombre[i]=QLabel(nombre_canal_total_[canal_],self)
-            self.lbl_nombre[i].setGeometry(15, i*25+35, 150, 24)  #setGeometry(x, y, width, height)
-            self.lbl_codigo[i]=QLabel(nombre_canal[canal_],self)
-            self.lbl_codigo[i].setGeometry(150, i*25+35, 150, 24)  #setGeometry(x, y, width, height)
-            self.ck_box_hab_canal[i]=QCheckBox(self)
-            self.ck_box_hab_canal[i].setGeometry(208, i*25+35, 150, 24)  #setGeometry(x, y, width, height)
-            self.ck_box_hab_canal[i].setChecked(True)
+        # Layout principal con cabecera fija, área desplazable de estaciones y barra inferior
+        layout_principal = QVBoxLayout(self)
+        layout_principal.setContentsMargins(10, 10, 10, 10)
+        layout_principal.setSpacing(8)
 
-            self.spbox_canal[i]=QSpinBox(self)
-            self.spbox_canal[i].setGeometry(250, i*25+35, 40, 24)            
-            self.spbox_canal[i].setRange(1, 3)
-            self.spbox_canal[i].setValue(int(componente_canal[canal_]))
-            estacion_i=self.estaciones_eventos[i]
-            indice=self.parent.estaciones_eventos_total.index(estacion_i)
-            orden=int(self.filtros[indice][0:2])
-            f_inf=int(self.filtros[indice][2:4])
-            f_sup=int(self.filtros[indice][4:6])
-            self.ck_box_filtro[i]=QCheckBox(self)
-            self.ck_box_filtro[i].setGeometry(316, i*25+35, 150, 24)  #setGeometry(x, y, width, height)
-            if orden:
-                val_orden=orden
-                val_inf=f_inf
-                val_sup=f_sup
-                self.ck_box_filtro[i].setChecked(True)
-            else:
-                val_orden=2
-                val_inf=1
-                val_sup=10
-                self.ck_box_filtro[i].setChecked(False)
-            self.spbox_fil_orden[i]=QSpinBox(self)
-            self.spbox_fil_orden[i].setGeometry(360, i*25+35, 40, 24)
-            self.spbox_fil_orden[i].setRange(1, 10)
-            self.spbox_fil_orden[i].setValue(val_orden)
-            self.spbox_fil_finf[i]=QSpinBox(self)
-            self.spbox_fil_finf[i].setGeometry(402, i*25+35, 40, 24)
-            self.spbox_fil_finf[i].setRange(1, 10)
-            self.spbox_fil_finf[i].setValue(val_inf)
-            self.spbox_fil_fsup[i]=QSpinBox(self)
-            self.spbox_fil_fsup[i].setGeometry(442, i*25+35, 40, 24)
-            self.spbox_fil_fsup[i].setRange(5, 20)
-            self.spbox_fil_fsup[i].setValue(val_sup)
+        # Cabecera de columnas
+        encabezado_widget = QWidget(self)
+        grid_cab = QGridLayout(encabezado_widget)
+        grid_cab.setContentsMargins(6, 2, 22, 2)
+        grid_cab.setHorizontalSpacing(8)
+        cabeceras = [
+            ("ESTACIÓN", 155, Qt.AlignLeft),
+            ("CÓDIGO", 55, Qt.AlignCenter),
+            ("PLOT", 40, Qt.AlignCenter),
+            ("CANAL", 48, Qt.AlignCenter),
+            ("FILTRO", 48, Qt.AlignCenter),
+            ("ORDEN", 50, Qt.AlignCenter),
+            ("f inf.", 50, Qt.AlignCenter),
+            ("f sup.", 50, Qt.AlignCenter),
+        ]
+        for col, (txt, ancho, alig) in enumerate(cabeceras):
+            lbl = QLabel(txt, encabezado_widget)
+            lbl.setFixedWidth(ancho)
+            lbl.setAlignment(alig | Qt.AlignVCenter)
+            lbl.setStyleSheet("font-weight: bold;")
+            grid_cab.addWidget(lbl, 0, col)
+        layout_principal.addWidget(encabezado_widget)
 
-            if self.hab_grafico[canal_]=='1':
-                self.ck_box_hab_canal[i].setChecked(True)
-        self.lbl_todos = QLabel("PLOT TODOS", self)
-        self.lbl_todos.setGeometry(120, 490, 80, 24)
-        self.ck_box_todos = QCheckBox(self)
-        self.ck_box_todos.setGeometry(205, 490, 30, 24)
+        # Área desplazable para soportar cualquier cantidad de estaciones sin solapamiento
+        self.scroll_estaciones = QScrollArea(self)
+        self.scroll_estaciones.setWidgetResizable(True)
+        self.scroll_estaciones.setFrameShape(QFrame.StyledPanel)
+        self.contenedor_filas = QWidget()
+        self.grid_filas = QGridLayout(self.contenedor_filas)
+        self.grid_filas.setContentsMargins(6, 6, 6, 6)
+        self.grid_filas.setHorizontalSpacing(8)
+        self.grid_filas.setVerticalSpacing(4)
+        self.grid_filas.setAlignment(Qt.AlignTop)
+        self.scroll_estaciones.setWidget(self.contenedor_filas)
+        layout_principal.addWidget(self.scroll_estaciones, 1)
+
+        # Separador visual antes del panel de controles
+        sep = QFrame(self)
+        sep.setFrameShape(QFrame.HLine)
+        sep.setFrameShadow(QFrame.Sunken)
+        layout_principal.addWidget(sep)
+
+        # Fila inferior 1: controles globales (PLOT TODOS, FILTRO TODOS, ANALÓGICOS, Mostrar todas)
+        fila_ctrl_1 = QHBoxLayout()
+        fila_ctrl_1.setSpacing(12)
+
+        self.ck_box_todos = QCheckBox("PLOT TODOS", self)
         self.ck_box_todos.setChecked(True)
+        fila_ctrl_1.addWidget(self.ck_box_todos)
 
-        self.lbl_filtros = QLabel("FILTRO TODOS", self)
-        self.lbl_filtros.setGeometry(250, 490, 90, 24)
-        self.ck_box_filtros = QCheckBox(self)
-        self.ck_box_filtros.setGeometry(345, 490, 30, 24)
+        self.ck_box_filtros = QCheckBox("FILTRO TODOS", self)
         self.ck_box_filtros.setChecked(False)
+        fila_ctrl_1.addWidget(self.ck_box_filtros)
 
-        # Botón de Retorno / Salida
+        self.ck_box_analogicos = QCheckBox("ANALÓGICOS (16)", self)
+        self.ck_box_analogicos.setToolTip(
+            "Marca las 16 primeras estaciones habilitadas (red analógica, índices 0–15) presentes en el evento."
+        )
+        self.ck_box_analogicos.setChecked(False)
+        fila_ctrl_1.addWidget(self.ck_box_analogicos)
+
+        fila_ctrl_1.addStretch(1)
+
+        self.btn_mostrar_todas = QPushButton("Mostrar todas", self)
+        self.btn_mostrar_todas.setToolTip(
+            "Muestra todas las estaciones con señal en el evento (incluyendo las desmarcadas previamente)."
+        )
+        self.btn_mostrar_todas.clicked.connect(self.mostrar_todas_estaciones)
+        fila_ctrl_1.addWidget(self.btn_mostrar_todas)
+
+        layout_principal.addLayout(fila_ctrl_1)
+
+        # Fila inferior 2: selección condicionada por cercanía geográfica + botón Salir
+        fila_ctrl_2 = QHBoxLayout()
+        fila_ctrl_2.setSpacing(8)
+
+        self.ck_box_cercanas = QCheckBox("MÁS CERCANAS", self)
+        self.ck_box_cercanas.setToolTip(
+            "Disponible solo cuando hay exactamente 1 estación marcada en PLOT. "
+            "Busca y marca las estaciones con señal dentro del radio indicado."
+        )
+        self.ck_box_cercanas.setChecked(False)
+        self.ck_box_cercanas.setEnabled(False)
+        fila_ctrl_2.addWidget(self.ck_box_cercanas)
+
+        self.spbox_radio_km = QSpinBox(self)
+        self.spbox_radio_km.setRange(5, 500)
+        self.spbox_radio_km.setSingleStep(5)
+        self.spbox_radio_km.setValue(50)
+        self.spbox_radio_km.setSuffix(" km")
+        self.spbox_radio_km.setFixedWidth(78)
+        self.spbox_radio_km.setToolTip("Radio geográfico en kilómetros desde la estación de referencia.")
+        fila_ctrl_2.addWidget(self.spbox_radio_km)
+
+        self.lbl_estado_cercanas = QLabel("Marque 1 estación para buscar cercanas", self)
+        self.lbl_estado_cercanas.setStyleSheet("color: #546E7A; font-size: 8.5pt;")
+        fila_ctrl_2.addWidget(self.lbl_estado_cercanas, 1)
+
         self.Btn_salir = QPushButton("Salir", self)
-        self.Btn_salir.setGeometry(480, 486, 80, 28)
+        self.Btn_salir.setMinimumWidth(84)
         self.Btn_salir.clicked.connect(self.Salir_)
+        fila_ctrl_2.addWidget(self.Btn_salir)
 
+        layout_principal.addLayout(fila_ctrl_2)
+
+        # Conexión de señales globales
         self.ck_box_todos.toggled.connect(self.validar)
         self.ck_box_filtros.toggled.connect(self.validar_filtros)
+        self.ck_box_analogicos.toggled.connect(self.validar_analogicos)
+        self.ck_box_cercanas.toggled.connect(self.validar_cercanas)
+        self.spbox_radio_km.valueChanged.connect(self._al_cambiar_radio_cercanas)
 
+        # Poblar tabla inicial con las estaciones recibidas (todas marcadas al abrir)
+        marcadas_iniciales = set(int(c) for c in self.estaciones_eventos)
+        self._construir_filas_estaciones(self.estaciones_eventos, marcadas_iniciales)
+        self._actualizar_estado_controles()
 
+    def _capturar_estado_actual(self):
+        """Preserva en memoria qué estaciones están marcadas y sus parámetros de canal/filtro."""
+        marcadas = set()
+        filtros_ui = {}
+        canales_ui = {}
+        for i in range(self.numero_estaciones):
+            canal_ = int(self.estaciones_eventos[i])
+            if i in self.ck_box_hab_canal and self.ck_box_hab_canal[i].isChecked():
+                marcadas.add(canal_)
+            if i in self.spbox_canal:
+                canales_ui[canal_] = self.spbox_canal[i].value()
+            if i in self.ck_box_filtro:
+                if self.ck_box_filtro[i].isChecked():
+                    filtros_ui[canal_] = (
+                        True,
+                        self.spbox_fil_orden[i].value(),
+                        self.spbox_fil_finf[i].value(),
+                        self.spbox_fil_fsup[i].value(),
+                    )
+                else:
+                    filtros_ui[canal_] = (
+                        False,
+                        self.spbox_fil_orden[i].value(),
+                        self.spbox_fil_finf[i].value(),
+                        self.spbox_fil_fsup[i].value(),
+                    )
+        return marcadas, filtros_ui, canales_ui
 
+    def _construir_filas_estaciones(self, lista_canales, marcadas_set, filtros_ui=None, canales_ui=None):
+        """Reconstruye dinámicamente las filas del área desplazable."""
+        self._actualizando_ui = True
+        try:
+            # Limpiar widgets previos del grid
+            while self.grid_filas.count():
+                item = self.grid_filas.takeAt(0)
+                w = item.widget()
+                if w is not None:
+                    w.deleteLater()
+
+            self.estaciones_eventos = [int(c) for c in lista_canales]
+            self.numero_estaciones = len(self.estaciones_eventos)
+            self.ck_box_hab_canal = {}
+            self.lbl_nombre = {}
+            self.lbl_codigo = {}
+            self.ck_box_filtro = {}
+            self.spbox_fil_orden = {}
+            self.spbox_fil_finf = {}
+            self.spbox_fil_fsup = {}
+            self.spbox_canal = {}
+
+            nombre_canal_total_ = self.parametros['NOMBRE']
+            nombre_canal = self.parametros['CODIGO']
+            componente_canal = self.parametros['COMPONENTE']
+            filtros_ui = filtros_ui or {}
+            canales_ui = canales_ui or {}
+
+            for i in range(self.numero_estaciones):
+                canal_ = int(self.estaciones_eventos[i])
+
+                self.lbl_nombre[i] = QLabel(str(nombre_canal_total_[canal_]), self.contenedor_filas)
+                self.lbl_nombre[i].setFixedWidth(155)
+                self.grid_filas.addWidget(self.lbl_nombre[i], i, 0)
+
+                self.lbl_codigo[i] = QLabel(str(nombre_canal[canal_]), self.contenedor_filas)
+                self.lbl_codigo[i].setFixedWidth(55)
+                self.lbl_codigo[i].setAlignment(Qt.AlignCenter)
+                self.grid_filas.addWidget(self.lbl_codigo[i], i, 1)
+
+                self.ck_box_hab_canal[i] = QCheckBox(self.contenedor_filas)
+                self.ck_box_hab_canal[i].setFixedWidth(40)
+                self.ck_box_hab_canal[i].setChecked(canal_ in marcadas_set)
+                self.ck_box_hab_canal[i].toggled.connect(self._al_cambiar_seleccion_estacion)
+                self.grid_filas.addWidget(self.ck_box_hab_canal[i], i, 2, Qt.AlignCenter)
+
+                self.spbox_canal[i] = QSpinBox(self.contenedor_filas)
+                self.spbox_canal[i].setFixedWidth(48)
+                self.spbox_canal[i].setRange(1, 3)
+                val_comp = canales_ui.get(canal_, int(componente_canal[canal_]))
+                self.spbox_canal[i].setValue(val_comp)
+                self.grid_filas.addWidget(self.spbox_canal[i], i, 3, Qt.AlignCenter)
+
+                if canal_ in filtros_ui:
+                    fil_activo, val_orden, val_inf, val_sup = filtros_ui[canal_]
+                else:
+                    indice = self.parent.estaciones_eventos_total.index(canal_)
+                    orden = int(self.filtros[indice][0:2])
+                    f_inf = int(self.filtros[indice][2:4])
+                    f_sup = int(self.filtros[indice][4:6])
+                    if orden:
+                        fil_activo, val_orden, val_inf, val_sup = True, orden, f_inf, f_sup
+                    else:
+                        fil_activo, val_orden, val_inf, val_sup = False, 2, 1, 10
+
+                self.ck_box_filtro[i] = QCheckBox(self.contenedor_filas)
+                self.ck_box_filtro[i].setFixedWidth(48)
+                self.ck_box_filtro[i].setChecked(fil_activo)
+                self.grid_filas.addWidget(self.ck_box_filtro[i], i, 4, Qt.AlignCenter)
+
+                self.spbox_fil_orden[i] = QSpinBox(self.contenedor_filas)
+                self.spbox_fil_orden[i].setFixedWidth(50)
+                self.spbox_fil_orden[i].setRange(1, 10)
+                self.spbox_fil_orden[i].setValue(val_orden)
+                self.grid_filas.addWidget(self.spbox_fil_orden[i], i, 5, Qt.AlignCenter)
+
+                self.spbox_fil_finf[i] = QSpinBox(self.contenedor_filas)
+                self.spbox_fil_finf[i].setFixedWidth(50)
+                self.spbox_fil_finf[i].setRange(1, 10)
+                self.spbox_fil_finf[i].setValue(val_inf)
+                self.grid_filas.addWidget(self.spbox_fil_finf[i], i, 6, Qt.AlignCenter)
+
+                self.spbox_fil_fsup[i] = QSpinBox(self.contenedor_filas)
+                self.spbox_fil_fsup[i].setFixedWidth(50)
+                self.spbox_fil_fsup[i].setRange(5, 20)
+                self.spbox_fil_fsup[i].setValue(val_sup)
+                self.grid_filas.addWidget(self.spbox_fil_fsup[i], i, 7, Qt.AlignCenter)
+        finally:
+            self._actualizando_ui = False
+
+    def _asegurar_todas_visibles(self):
+        """Expande la vista a todas las estaciones con señal del evento si estaba filtrada."""
+        total = [int(c) for c in getattr(self.parent, 'estaciones_eventos_total', self.estaciones_eventos)]
+        if len(self.estaciones_eventos) < len(total):
+            marcadas, filtros_ui, canales_ui = self._capturar_estado_actual()
+            self._construir_filas_estaciones(total, marcadas, filtros_ui, canales_ui)
+
+    def _obtener_estaciones_marcadas(self):
+        """Retorna la lista de índices de estación (`canal_`) actualmente marcados en PLOT."""
+        marcadas = []
+        for i in range(self.numero_estaciones):
+            if self.ck_box_hab_canal[i].isChecked():
+                marcadas.append(int(self.estaciones_eventos[i]))
+        return marcadas
+
+    def _coordenadas_estacion(self, canal_):
+        """Devuelve `(lat, lon)` en float para el índice de estación, o `None` si no es válido."""
+        try:
+            lat = float(self.parametros['LATITUD'][canal_])
+            lon = float(self.parametros['LONGITUD'][canal_])
+            if lat == 0.0 and lon == 0.0:
+                return None
+            return (lat, lon)
+        except (ValueError, TypeError, IndexError, KeyError):
+            return None
+
+    def _actualizar_estado_controles(self):
+        """Actualiza la habilitación de `MÁS CERCANAS`, `Mostrar todas` y la etiqueta informativa."""
+        total = getattr(self.parent, 'estaciones_eventos_total', self.estaciones_eventos)
+        faltan = max(0, len(total) - self.numero_estaciones)
+        if faltan > 0:
+            self.btn_mostrar_todas.setText(f"Mostrar todas (+{faltan})")
+            self.btn_mostrar_todas.setEnabled(True)
+        else:
+            self.btn_mostrar_todas.setText(f"Todas ({len(total)})")
+            self.btn_mostrar_todas.setEnabled(False)
+
+        marcadas = self._obtener_estaciones_marcadas()
+        if self.ck_box_cercanas.isChecked():
+            self.ck_box_cercanas.setEnabled(True)
+        elif len(marcadas) == 1:
+            cod_ref = str(self.parametros['CODIGO'][marcadas[0]])
+            coords = self._coordenadas_estacion(marcadas[0])
+            if coords is not None:
+                self.ck_box_cercanas.setEnabled(True)
+                self.lbl_estado_cercanas.setText(f"Ref. lista: {cod_ref} (marque MÁS CERCANAS)")
+            else:
+                self.ck_box_cercanas.setEnabled(False)
+                self.lbl_estado_cercanas.setText(f"{cod_ref} sin coordenadas geográficas")
+        else:
+            self.ck_box_cercanas.setEnabled(False)
+            self.lbl_estado_cercanas.setText("Marque 1 estación para buscar cercanas")
+
+    def _al_cambiar_seleccion_estacion(self):
+        if self._actualizando_ui:
+            return
+        # Si el usuario modifica manualmente los checkboxes, desacoplar los modos automáticos sin borrar su selección
+        self._actualizando_ui = True
+        try:
+            marcadas = self._obtener_estaciones_marcadas()
+            self.ck_box_todos.setChecked(self.numero_estaciones > 0 and len(marcadas) == self.numero_estaciones)
+            if self.ck_box_analogicos.isChecked():
+                self.ck_box_analogicos.setChecked(False)
+            if self.ck_box_cercanas.isChecked():
+                self.ck_box_cercanas.setChecked(False)
+                self._estacion_referencia_cercanas = None
+        finally:
+            self._actualizando_ui = False
+        self._actualizar_estado_controles()
+
+    def mostrar_todas_estaciones(self):
+        """Despliega todas las estaciones con señal en el evento manteniendo las marcas actuales."""
+        self._asegurar_todas_visibles()
+        self._actualizando_ui = True
+        try:
+            marcadas = self._obtener_estaciones_marcadas()
+            self.ck_box_todos.setChecked(self.numero_estaciones > 0 and len(marcadas) == self.numero_estaciones)
+        finally:
+            self._actualizando_ui = False
+        self._actualizar_estado_controles()
 
     def validar(self):
-        if self.ck_box_todos.checkState()==2:
-            for i in range(0, self.numero_estaciones):
-                self.ck_box_hab_canal[i].setChecked(True)
-        else:
-            for i in range(0, self.numero_estaciones):
-                self.ck_box_hab_canal[i].setChecked(False)
+        if self._actualizando_ui:
+            return
+        self._actualizando_ui = True
+        try:
+            marcar = self.ck_box_todos.isChecked()
+            self.ck_box_analogicos.setChecked(False)
+            self.ck_box_cercanas.setChecked(False)
+            self._estacion_referencia_cercanas = None
+            for i in range(self.numero_estaciones):
+                self.ck_box_hab_canal[i].setChecked(marcar)
+        finally:
+            self._actualizando_ui = False
+        self._actualizar_estado_controles()
 
     def validar_filtros(self):
-        if self.ck_box_filtros.checkState()==2:
-            for i in range(0, self.numero_estaciones):
-                if self.ck_box_hab_canal[i].checkState()==2:
+        if self.ck_box_filtros.isChecked():
+            for i in range(self.numero_estaciones):
+                if self.ck_box_hab_canal[i].isChecked():
                     self.ck_box_filtro[i].setChecked(True)
         else:
-            for i in range(0, self.numero_estaciones):
+            for i in range(self.numero_estaciones):
                 self.ck_box_filtro[i].setChecked(False)
 
+    def validar_analogicos(self):
+        """Marca las 16 primeras estaciones habilitadas (índices 0..15) presentes en el evento."""
+        if self._actualizando_ui:
+            return
+        if self.ck_box_analogicos.isChecked():
+            # Expandir primero para no omitir ninguna estación analógica oculta previamente
+            self._asegurar_todas_visibles()
+            self._actualizando_ui = True
+            try:
+                self.ck_box_todos.setChecked(False)
+                self.ck_box_cercanas.setChecked(False)
+                self._estacion_referencia_cercanas = None
+                for i in range(self.numero_estaciones):
+                    canal_ = int(self.estaciones_eventos[i])
+                    self.ck_box_hab_canal[i].setChecked(canal_ < 16)
+            finally:
+                self._actualizando_ui = False
+        else:
+            self._actualizando_ui = True
+            try:
+                for i in range(self.numero_estaciones):
+                    canal_ = int(self.estaciones_eventos[i])
+                    if canal_ < 16:
+                        self.ck_box_hab_canal[i].setChecked(False)
+            finally:
+                self._actualizando_ui = False
+        self._actualizar_estado_controles()
+
+    def _aplicar_seleccion_cercanas(self, canal_ref: int):
+        """Marca la estación de referencia y todas las estaciones dentro de `spbox_radio_km`."""
+        coords_ref = self._coordenadas_estacion(canal_ref)
+        if coords_ref is None:
+            return
+        radio_km = float(self.spbox_radio_km.value())
+        lat_r, lon_r = coords_ref
+        cod_ref = str(self.parametros['CODIGO'][canal_ref])
+
+        self._asegurar_todas_visibles()
+        self._actualizando_ui = True
+        conteo = 0
+        try:
+            self.ck_box_todos.setChecked(False)
+            self.ck_box_analogicos.setChecked(False)
+            for i in range(self.numero_estaciones):
+                canal_ = int(self.estaciones_eventos[i])
+                if canal_ == canal_ref:
+                    self.ck_box_hab_canal[i].setChecked(True)
+                    conteo += 1
+                    continue
+                coords_i = self._coordenadas_estacion(canal_)
+                if coords_i is not None:
+                    dist = _distancia_haversine_km(lat_r, lon_r, coords_i[0], coords_i[1])
+                    cerca = dist <= radio_km
+                else:
+                    cerca = False
+                self.ck_box_hab_canal[i].setChecked(cerca)
+                if cerca:
+                    conteo += 1
+        finally:
+            self._actualizando_ui = False
+
+        self.lbl_estado_cercanas.setText(f"Ref: {cod_ref} — {conteo} est. en ≤ {int(radio_km)} km")
+        self._actualizar_estado_controles()
+
+    def validar_cercanas(self):
+        """Busca y marca las estaciones más cercanas dentro del radio configurado a la estación marcada."""
+        if self._actualizando_ui:
+            return
+        if self.ck_box_cercanas.isChecked():
+            marcadas = self._obtener_estaciones_marcadas()
+            if len(marcadas) != 1:
+                self._actualizando_ui = True
+                try:
+                    self.ck_box_cercanas.setChecked(False)
+                finally:
+                    self._actualizando_ui = False
+                self._actualizar_estado_controles()
+                return
+            self._estacion_referencia_cercanas = marcadas[0]
+            self._aplicar_seleccion_cercanas(self._estacion_referencia_cercanas)
+        else:
+            # Al desmarcar, restaurar únicamente la estación de referencia original
+            ref = self._estacion_referencia_cercanas
+            self._estacion_referencia_cercanas = None
+            if ref is not None:
+                self._actualizando_ui = True
+                try:
+                    for i in range(self.numero_estaciones):
+                        self.ck_box_hab_canal[i].setChecked(int(self.estaciones_eventos[i]) == ref)
+                finally:
+                    self._actualizando_ui = False
+            self._actualizar_estado_controles()
+
+    def _al_cambiar_radio_cercanas(self):
+        """Recalcula en vivo las estaciones dentro del radio si `MÁS CERCANAS` está activo."""
+        if self.ck_box_cercanas.isChecked() and self._estacion_referencia_cercanas is not None:
+            self._aplicar_seleccion_cercanas(self._estacion_referencia_cercanas)
 
     def guardar_configuracion(self):
         auxiliar = []
-        for i in range(0, self.numero_estaciones):
+        for i in range(self.numero_estaciones):
             canal_ = int(self.estaciones_eventos[i])
             estacion_i = self.estaciones_eventos[i]
             indice = self.parent.estaciones_eventos_total.index(estacion_i)
-            if self.ck_box_hab_canal[i].checkState() == 2:
+            if self.ck_box_hab_canal[i].isChecked():
                 auxiliar.append(canal_)
-            if self.ck_box_filtro[i].checkState() == 2:
+            if self.ck_box_filtro[i].isChecked():
                 orden_i = self.spbox_fil_orden[i].value()
                 finf_i = self.spbox_fil_finf[i].value()
                 fsup_i = self.spbox_fil_fsup[i].value()
@@ -869,10 +1221,12 @@ class estaciones_(QDialog):
             else:
                 self.parent.filtros_estaciones[indice] = '000000'
         self.parent.estaciones_eventos = auxiliar
-        for i in range(0, self.numero_estaciones):
+        for i in range(self.numero_estaciones):
             canal_ = int(self.estaciones_eventos[i])
-            self.parent.componente_canal = str(self.spbox_canal[i].value() if hasattr(self.spbox_canal[i], 'value') else self.spbox_canal[i])
-            if self.ck_box_hab_canal[i].checkState() == 2:
+            self.parent.componente_canal = str(
+                self.spbox_canal[i].value() if hasattr(self.spbox_canal[i], 'value') else self.spbox_canal[i]
+            )
+            if self.ck_box_hab_canal[i].isChecked():
                 self.parent.hab_grafico[canal_] = '1'
             else:
                 self.parent.hab_grafico[canal_] = '0'

@@ -228,6 +228,35 @@ def parametros_estaciones():
 
 
 
+SUFIJO_RESUMEN_PROFUNDIDAD = "_res_prof.csv"
+SUFIJO_GRAFICO_ESTADISTICO = "_estadistica"
+
+
+def construir_ruta_resumen_profundidad(directorio_destino: str, nombre_base: str) -> str:
+    """
+    Construye la ruta estándar del archivo CSV de resumen por profundidad RSA
+    (`<directorio>/<nombre_base>_res_prof.csv`), coherente con `obtener_directorios`.
+    """
+    return os.path.join(str(directorio_destino), f"{str(nombre_base).strip()}{SUFIJO_RESUMEN_PROFUNDIDAD}")
+
+
+def construir_ruta_grafico_estadistico(
+    directorio_destino: str,
+    nombre_base: str,
+    extension: str = ".svg",
+    sufijo_modo: str = "",
+) -> str:
+    """
+    Construye la ruta estándar del gráfico estadístico vectorial de un período
+    (`<directorio>/<nombre_base>_estadistica[<sufijo_modo>].svg|.pdf`).
+    """
+    ext = extension if str(extension).startswith(".") else f".{extension}"
+    return os.path.join(
+        str(directorio_destino),
+        f"{str(nombre_base).strip()}{SUFIJO_GRAFICO_ESTADISTICO}{sufijo_modo}{ext}",
+    )
+
+
 def obtener_directorios(ruta_archivo: str) -> dict:
     """
     Construye la estructura de carpetas y nombres de archivo estándar para un
@@ -244,9 +273,10 @@ def obtener_directorios(ruta_archivo: str) -> dict:
     nombre_base   = ruta_original.stem           # sin extensión
     marca_tiempo  = nombre_base.replace("_", "") # quita guion bajo
 
-    # Si el nombre_base contiene prefijo de estación (ej. LABR_20260824_124011), extraer dígitos
+    # Si el nombre_base contiene prefijo de estación (ej. LABR_20260824_124011 o GUAL_19960101_005256),
+    # extraer los 14 dígitos soportando años históricos desde el siglo XV (1400-2099)
     if not (marca_tiempo.isdigit() and len(marca_tiempo) in (12, 14)):
-        m14 = re.search(r'(20\d{12})', marca_tiempo)
+        m14 = re.search(r'((?:1[4-9]|20)\d{12})', marca_tiempo)
         if m14:
             marca_tiempo = m14.group(1)
         else:
@@ -304,7 +334,7 @@ def obtener_directorios(ruta_archivo: str) -> dict:
         if es_anio_4d:                     # …/DIA/AAAA/…/ AAMMDDhhmmss*
             anio_largo = candidato_anio
         else:                              # …/DIA/ AAMMDDhhmmss*
-            anio_largo = "20" + aa
+            anio_largo = ("19" if int(aa) >= 80 else "20") + aa
 
         fecha_larga = anio_largo + marca_tiempo[2:6]      # YYYYMMDD
         fecha_corta = marca_tiempo[:6]                    # AAMMDD
@@ -392,6 +422,7 @@ def obtener_directorios(ruta_archivo: str) -> dict:
     archivo_cat             = _resolver_ruta_existente(directorio_base, fecha_larga, fecha_corta, "000000_cat.csv", usar_4digitos)
     archivo_xml             = _resolver_ruta_existente(directorio_base, fecha_larga, fecha_corta, "000000.xml", usar_4digitos)
     archivo_res             = _resolver_ruta_existente(directorio_base, fecha_larga, fecha_corta, "000000_res.csv", usar_4digitos)
+    archivo_res_prof        = _resolver_ruta_existente(directorio_base, fecha_larga, fecha_corta, f"000000{SUFIJO_RESUMEN_PROFUNDIDAD}", usar_4digitos)
     archivo_reporte_dia     = _resolver_ruta_existente(directorio_base, fecha_larga, fecha_corta, "000000_rep.pdf", usar_4digitos)
     archivo_resp            = _resolver_ruta_existente(directorio_reportes, fecha_larga, fecha_corta, "_resp.csv", usar_4digitos)
     archivo_tiempos         = _resolver_ruta_existente(directorio_reportes, fecha_larga, fecha_corta, "_tiempos.csv", usar_4digitos)
@@ -420,6 +451,7 @@ def obtener_directorios(ruta_archivo: str) -> dict:
         "archivo_catalogo":             str(archivo_cat),
         "archivo_xml":                  str(archivo_xml),
         "archivo_resumen":              str(archivo_res),
+        "archivo_resumen_profundidad":  str(archivo_res_prof),
         "archivo_responsables":         str(archivo_resp),
         "archivo_tiempos":              str(archivo_tiempos),
         "archivo_marcas":               str(archivo_marcas),
@@ -468,7 +500,7 @@ def obtencion_hora(archivo):
             dd = int(fecha_str[6:8])
         elif len(fecha_str) >= 6 and fecha_str[:6].isdigit():
             aa = int(fecha_str[:2])
-            anio = 1900 + aa if aa >= 90 else 2000 + aa
+            anio = 1900 + aa if aa >= 80 else 2000 + aa
             mm = int(fecha_str[2:4])
             dd = int(fecha_str[4:6])
         else:
@@ -486,26 +518,36 @@ def obtencion_hora(archivo):
     if archivo.lower().endswith('.mseed'):
         archivo = archivo[:-6]
     nombre_limpio = os.path.basename(archivo).replace('_', '')
+
+    # Priorizar formato estándar de 4 dígitos de año (AAAAMMDDhhmmss, siglos XV-XXI: 1400-2099)
+    m_14 = re.search(r"((?:1[4-9]|20)\d{12})", nombre_limpio)
+    if m_14:
+        ts14 = m_14.group(1)
+        return UTCDateTime(
+            int(ts14[0:4]), int(ts14[4:6]), int(ts14[6:8]),
+            int(ts14[8:10]), int(ts14[10:12]), int(ts14[12:14]),
+        )
+
     if len(nombre_limpio) >= 12 and nombre_limpio[-12:].isdigit():
         archivo = nombre_limpio[-12:]
 
     aux=len(archivo)
     if aux==12:
-        anio=int(archivo[0:2])
+        anio_2d=int(archivo[0:2])
         mes=int(archivo[2:4])
         dia=int(archivo[4:6])
         hora=int(archivo[6:8])
         minuto=int(archivo[8:10])
         segundo=int(archivo[10:12])
     else:
-        anio=int(archivo[aux-12:aux-10])
+        anio_2d=int(archivo[aux-12:aux-10])
         mes=int(archivo[aux-10:aux-8])
         dia=int(archivo[aux-8:aux-6])
         hora=int(archivo[aux-6:aux-4])
         minuto=int(archivo[aux-4:aux-2])
         segundo=int(archivo[aux-2:aux])
-    #valor=hora*3600+minuto*60+segundo
-    fecha_utc = UTCDateTime(2000+anio, mes, dia, hora, minuto, segundo)
+    anio_4d = (1900 + anio_2d) if anio_2d >= 80 else (2000 + anio_2d)
+    fecha_utc = UTCDateTime(anio_4d, mes, dia, hora, minuto, segundo)
     return fecha_utc   
 
 

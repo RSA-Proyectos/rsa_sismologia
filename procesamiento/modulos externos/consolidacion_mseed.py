@@ -689,6 +689,11 @@ class MyApp(QtWidgets.QMainWindow, Ui_MainWindow):
             mensaje_lbl(self.Lbl_Mensajes, f"[DIGITAL] ... {len(huecos) - 5} huecos/solapes adicionales", False)
 
     def seleccionar_traza_png_digital(self, stream, num_estacion, codigo_estacion):
+        """
+        Retorna un `obspy.Stream` con TODOS los segmentos del canal seleccionado
+        (por orientación configurada o fallback por canal), evitando truncar el
+        dayplot PNG al primer segmento cuando existen huecos en el día.
+        """
         canal_idx = int(self.config_estaciones['COMPONENTE'][num_estacion]) - 1
         if canal_idx < 0:
             canal_idx = 0
@@ -699,17 +704,41 @@ class MyApp(QtWidgets.QMainWindow, Ui_MainWindow):
         orientaciones = str(self.config_estaciones['CANAL'][num_estacion]).strip().upper()
         if canal_idx < len(orientaciones):
             componente = orientaciones[canal_idx]
-            for traza in stream_ordenado:
-                canal = str(traza.stats.channel).upper()
-                if canal.endswith(componente):
-                    mensaje_lbl(self.Lbl_Mensajes, f"[DIGITAL] {codigo_estacion}: PNG usando canal {traza.id} por componente {componente}", False)
-                    return traza
+            trazas_comp = [
+                tr for tr in stream_ordenado
+                if str(tr.stats.channel).upper().endswith(componente)
+            ]
+            if trazas_comp:
+                id_ref = trazas_comp[0].id
+                trazas_canal = obspy.Stream([tr for tr in trazas_comp if tr.id == id_ref])
+                n_seg = len(trazas_canal)
+                if n_seg > 1:
+                    trazas_canal.merge(method=1, fill_value='latest')
+                mensaje_lbl(
+                    self.Lbl_Mensajes,
+                    f"[DIGITAL] {codigo_estacion}: PNG usando canal {id_ref} por componente {componente} ({n_seg} segmento(s) unidos con 'latest')",
+                    False,
+                )
+                return trazas_canal[0]
             mensaje_lbl(self.Lbl_Mensajes, f"[DIGITAL] {codigo_estacion}: no se encontro componente {componente}; fallback por indice", False)
 
-        if len(stream_ordenado) > canal_idx:
-            traza = stream_ordenado[canal_idx]
-            mensaje_lbl(self.Lbl_Mensajes, f"[DIGITAL] {codigo_estacion}: PNG usando canal {traza.id} por indice {canal_idx + 1}", False)
-            return traza
+        # Fallback por índice de canal único (agrupando y uniendo todos sus segmentos)
+        ids_unicos = []
+        for tr in stream_ordenado:
+            if tr.id not in ids_unicos:
+                ids_unicos.append(tr.id)
+        if len(ids_unicos) > canal_idx:
+            id_sel = ids_unicos[canal_idx]
+            trazas_canal = obspy.Stream([tr for tr in stream_ordenado if tr.id == id_sel])
+            n_seg = len(trazas_canal)
+            if n_seg > 1:
+                trazas_canal.merge(method=1, fill_value='latest')
+            mensaje_lbl(
+                self.Lbl_Mensajes,
+                f"[DIGITAL] {codigo_estacion}: PNG usando canal {id_sel} por indice {canal_idx + 1} ({n_seg} segmento(s) unidos con 'latest')",
+                False,
+            )
+            return trazas_canal[0]
 
         return None
 
@@ -897,8 +926,12 @@ class MyApp(QtWidgets.QMainWindow, Ui_MainWindow):
                 continue
 
             self.registrar_huecos_stream(stream_unido, codigo_estacion, "antes de unir")
-            stream_unido.merge(method=1, fill_value=None)
-            stream_unido = stream_unido.split()
+            # Unir segmentos rellenando huecos con el último valor del segmento anterior ('latest')
+            # para evitar discontinuidades/trazas partidas en día completo y dayplot.
+            stream_unido.merge(method=1, fill_value='latest')
+            for tr in stream_unido:
+                if tr.data.dtype != np.int32:
+                    tr.data = np.asarray(tr.data, dtype=np.int32)
             self.registrar_huecos_stream(stream_unido, codigo_estacion, "despues de unir")
 
             archivo_salida = os.path.join(self.directorio_registros, f"{codigo_estacion}_{archivo_evento}.mseed")
@@ -1225,11 +1258,13 @@ class MyApp(QtWidgets.QMainWindow, Ui_MainWindow):
                 huecos_antes = st1.get_gaps()
                 if huecos_antes:
                     mensaje_lbl(self.Lbl_Mensajes, f"[UNION] {self.nombre_canal[i]}: {len(huecos_antes)} huecos/solapes antes de unir", False)
-                st1.merge(method=1, fill_value=None)
-                st1 = st1.split()
+                st1.merge(method=1, fill_value='latest')
+                for tr in st1:
+                    if tr.data.dtype != np.int32:
+                        tr.data = np.asarray(tr.data, dtype=np.int32)
                 huecos_despues = st1.get_gaps()
                 if huecos_despues:
-                    mensaje_lbl(self.Lbl_Mensajes, f"[UNION] {self.nombre_canal[i]}: {len(huecos_despues)} huecos preservados", False)
+                    mensaje_lbl(self.Lbl_Mensajes, f"[UNION] {self.nombre_canal[i]}: {len(huecos_despues)} huecos restantes", False)
 
                 try:
                     escribir_atomico_mseed(st1, nombreMseed_1)

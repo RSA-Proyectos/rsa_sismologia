@@ -299,6 +299,46 @@ endlocal
 "@
 Create-Launcher $Dir1_ModExt "Arbol_de_Directorios" $BatArbol "arbol_dir.ico" "$RutaRepo\procesamiento\modulos externos" "Estructurador y validador de carpetas DIA"
 
+# Migrador HIDROPAUTE
+$BatMigHidro = @"
+@echo off
+chcp 65001 >nul
+call "$RutaRepo\procesamiento\modulos externos\migrador_hidropaute.bat"
+"@
+Create-Launcher $Dir1_ModExt "Migrador_HIDROPAUTE" $BatMigHidro "migrador_hidropaute.ico" "$RutaRepo\procesamiento\modulos externos" "Migrador HIDROPAUTE / CELEC hacia HIDROPAUTE\DIA"
+
+# Migrador Historico RSA (1995-2002)
+$BatMigHist = @"
+@echo off
+chcp 65001 >nul
+call "$RutaRepo\procesamiento\modulos externos\migrador_historico_rsa.bat"
+"@
+Create-Launcher $Dir1_ModExt "Migrador_Historico_RSA_1995_2002" $BatMigHist "migrador_historico.ico" "$RutaRepo\procesamiento\modulos externos" "Migrador de datos historicos RSA (1995-2002: WVA, PC-SUDS, SIS) hacia DIA 4D"
+
+# Acel RSA
+$BatAcel = @"
+@echo off
+chcp 65001 >nul
+call "$RutaRepo\procesamiento\modulos externos\Acel_RSA.bat"
+"@
+Create-Launcher $Dir1_ModExt "Acel_RSA" $BatAcel "acel_rsa.ico" "$RutaRepo\procesamiento\modulos externos" "Suite de acelerografos Kinemetrics - Acel RSA"
+
+# QuickTalk RSA
+$BatQuickTalk = @"
+@echo off
+chcp 65001 >nul
+call "$RutaRepo\procesamiento\modulos externos\QuickTalk_RSA.bat"
+"@
+Create-Launcher $Dir1_ModExt "QuickTalk_RSA" $BatQuickTalk "quicktalk_rsa.ico" "$RutaRepo\procesamiento\modulos externos" "Comunicacion directa QuickTalk RSA"
+
+# Entorno HYPO
+$BatHypoExt = @"
+@echo off
+chcp 65001 >nul
+call "$RutaRepo\procesamiento\modulos externos\Entorno_HYPO.bat"
+"@
+Create-Launcher $Dir1_ModExt "Entorno_HYPO" $BatHypoExt "hypo.ico" "$RutaRepo\procesamiento\modulos externos" "Entorno de localizacion sismica HYPO / FastHypo"
+
 # -------------------------------------------------------------------------------
 # 4. Contenido de '2_NidaQ'
 # -------------------------------------------------------------------------------

@@ -56,5 +56,9 @@ dist/
 !procesamiento/instalar_entorno.bat
 !procesamiento/crear_accesos_escritorio.bat
 !procesamiento/Programa principal.bat
-!hidropaute/migrador_hidropaute.bat
+!procesamiento/modulos externos/migrador_hidropaute.bat
+!procesamiento/modulos externos/migrador_historico_rsa.bat
+!procesamiento/modulos externos/Acel_RSA.bat
+!procesamiento/modulos externos/QuickTalk_RSA.bat
+!procesamiento/modulos externos/Entorno_HYPO.bat
 desktop.ini

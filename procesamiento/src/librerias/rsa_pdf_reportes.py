@@ -669,13 +669,19 @@ def hoja_seniales_(directorio_trabajo,lienzo,evento_catalogo,evento_generar,even
             ubicacion = encontrar_cadena(estaciones_proceso, datos_estaciones['CODIGO'][i])
             tiempo_inicio,tiempo_inicial,duracion, catNames=obtener_marcas_tiempo(trCanal[i])
             if ubicacion != -1:
-                fase_p=float(estaciones_vector[ubicacion][10])
-                fase_s=float(estaciones_vector[ubicacion][13])
+                try:
+                    fase_p=float(estaciones_vector[ubicacion][10])
+                except (ValueError, TypeError):
+                    fase_p=0.0
+                try:
+                    fase_s=float(estaciones_vector[ubicacion][13])
+                except (ValueError, TypeError):
+                    fase_s=0.0
                 coda_=estaciones_vector[ubicacion][17]
                 try:
                     coda_=float(coda_)
-                except ValueError:
-                    coda_=0
+                except (ValueError, TypeError):
+                    coda_=0.0
                 if fase_p<tiempo_inicial:
                     tiempo_inicial=tiempo_inicial-60
                 tiempo_p=fase_p-tiempo_inicial

@@ -22,8 +22,9 @@ if ruta_librerias not in sys.path:
 import geopandas as gpd
 import os
 import matplotlib.pyplot as plt
-from shapely.geometry import Point, Polygon
+from shapely.geometry import Point, LineString, Polygon
 from scipy.spatial import ConvexHull
+from scipy.spatial.qhull import QhullError
 import numpy as np
 from metodos_rsa import lectura_archivo
 from PyQt5.QtWidgets import QWidget, QVBoxLayout
@@ -838,14 +839,36 @@ def cobertura_red(archivo,distancia):
             xxx=(estacion[2],longitud, latitud)
             estaciones.append(xxx)
     # Extraer las coordenadas
-    coords = np.array([[estacion[1], estacion[2]] for estacion in estaciones])
-    # Calcular el polígono convexo usando ConvexHull
-    hull = ConvexHull(coords)
-    hull_points = coords[hull.vertices]
-    # Crear el polígono convexo
-    polygon = Polygon(hull_points)
-    offset_polygon = polygon.buffer(distancia/110.)
+    if not estaciones and bandera == 0:
+        archivo_fallback = os.path.join(ruta_proyecto, 'datos', 'estaciones.csv')
+        if os.path.exists(archivo_fallback):
+            for estacion in (lectura_archivo(archivo_fallback) or []):
+                if len(estacion) > 4 and estacion[1] == '1':
+                    try:
+                        estaciones.append((estacion[2], int(estacion[3]) / 10000., int(estacion[4]) / 10000.))
+                    except (ValueError, TypeError):
+                        pass
+
+    coords = np.array([[estacion[1], estacion[2]] for estacion in estaciones], dtype=float)
+    coords_unicas = np.unique(coords, axis=0) if coords.size else np.empty((0, 2), dtype=float)
+
+    # Calcular la envolvente convexa si hay >= 3 puntos no colineales; degradar suavemente con 1-2 estaciones
+    if len(coords_unicas) >= 3:
+        try:
+            hull = ConvexHull(coords_unicas)
+            hull_points = coords_unicas[hull.vertices]
+            geom_base = Polygon(hull_points)
+        except QhullError:
+            geom_base = LineString(coords_unicas)
+    elif len(coords_unicas) == 2:
+        geom_base = LineString(coords_unicas)
+    elif len(coords_unicas) == 1:
+        geom_base = Point(coords_unicas[0][0], coords_unicas[0][1])
+    else:
+        geom_base = Point(-79.0, -2.9)
+
+    offset_polygon = geom_base.buffer(distancia / 110.)
     # Crear un GeoDataFrame con el polígono
     gdf = gpd.GeoDataFrame(index=[0], crs="EPSG:4326", geometry=[offset_polygon])
-    return gdf,coords
+    return gdf, coords
 

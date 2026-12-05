@@ -35,6 +35,7 @@ from rsa_dominio import correccion
 from rsa_utilidades import obtener_datos_reporte, generar_directorios_unidades_basicas, actualizar_periodos_emitidos_desde_fecha
 from rsa_pdf_catalogo import (
     reporte_resumen_modos,
+    construir_resumen_profundidad_rsa,
     resolver_modo_por_zona,
     obtener_perfil_mapa,
     imprimir_reporte_especial_estaciones,
@@ -48,7 +49,12 @@ from rsa_pdf_catalogo import (
     MODO_INSTITUCIONAL_RESUMEN,
 )
 from metodos_rsa import parametros_estaciones,cargar_dia,extraer_hasta_directorio
-from metodos_gestion import obtener_directorios
+from metodos_gestion import (
+    obtener_directorios,
+    construir_ruta_resumen_profundidad,
+    construir_ruta_grafico_estadistico,
+)
+from rsa_pdf_graficos import exportar_grafico_estadistico_vectorial
 from metodos_gis_rsa import widget_grafico_mpl, graficar_periodo_gis
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
 
@@ -516,6 +522,17 @@ class Reporte_periodo(QMainWindow):
             self.btn_ampliar_gis.clicked.connect(self.abrir_ventana_emergente_gis)
         if hasattr(self, 'btn_exportar_gis') and self.btn_exportar_gis is not None:
             self.btn_exportar_gis.clicked.connect(self.exportar_imagen_gis)
+            # Botón hermano para exportar el gráfico estadístico (SISMOS vs FF) en formato vectorial
+            padre_btn = self.btn_exportar_gis.parentWidget()
+            lay_btn = padre_btn.layout() if padre_btn is not None else None
+            if lay_btn is not None:
+                self.btn_exportar_estadistica = QtWidgets.QPushButton("Estadística (SVG/PDF)", padre_btn)
+                self.btn_exportar_estadistica.setToolTip(
+                    "Exporta en formato vectorial (.svg o .pdf) el gráfico de SISMOS vs FF del período "
+                    "(barras agrupadas automáticamente o curvas diarias)."
+                )
+                self.btn_exportar_estadistica.clicked.connect(self.exportar_grafico_estadistico)
+                lay_btn.addWidget(self.btn_exportar_estadistica)
         if hasattr(self, 'ck_gis_estaciones') and self.ck_gis_estaciones is not None:
             self.ck_gis_estaciones.stateChanged.connect(self.actualizar_vista_gis)
 
@@ -697,6 +714,108 @@ class Reporte_periodo(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Error al Exportar Mapa GIS", f"No se pudo guardar la imagen del mapa:\n{e}")
 
+    def exportar_grafico_estadistico(self):
+        """
+        Exporta bajo comando del usuario el gráfico estadístico de eventos sísmicos
+        (`Procesados / SISMOS` vs `No Procesados / FF`) en formato vectorial (`.svg` o `.pdf`),
+        permitiendo elegir entre barras agrupadas automáticamente (Día / Mes / Año)
+        o curvas diarias continuas.
+        """
+        if not getattr(self, 'resumen', None) or len(self.resumen) <= 2 or not hasattr(self, 'fecha_ini'):
+            QMessageBox.warning(
+                self,
+                "Sin datos cargados",
+                "Primero cargue un período con eventos para exportar el gráfico estadístico.",
+            )
+            return
+
+        # Selector compacto de estilo: Barras (agrupado automático) vs Curvas diarias
+        dlg_modo = QtWidgets.QDialog(self)
+        dlg_modo.setWindowTitle("Exportar Gráfico Estadístico Vectorial")
+        lay_m = QtWidgets.QVBoxLayout(dlg_modo)
+        lay_m.addWidget(QtWidgets.QLabel("Seleccione el tipo de representación del gráfico:", dlg_modo))
+        rb_barras = QtWidgets.QRadioButton(
+            "Barras apiladas — agrupación automática (Día ≤ 3 meses, Mes ≤ 1 año, Año > 1 año)",
+            dlg_modo,
+        )
+        rb_curvas = QtWidgets.QRadioButton(
+            "Curvas diarias continuas — evolución día a día (SISMOS y FF)",
+            dlg_modo,
+        )
+        rb_barras.setChecked(True)
+        lay_m.addWidget(rb_barras)
+        lay_m.addWidget(rb_curvas)
+        botones_m = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel, dlg_modo
+        )
+        botones_m.accepted.connect(dlg_modo.accept)
+        botones_m.rejected.connect(dlg_modo.reject)
+        lay_m.addWidget(botones_m)
+
+        if dlg_modo.exec_() != QtWidgets.QDialog.Accepted:
+            return
+        modo_curva_diaria = rb_curvas.isChecked()
+
+        try:
+            base_rep = str(getattr(self, 'directorio_reporte', '')).rstrip('/\\')
+            zona_rep = self.cmbx_zona.currentText().strip() if hasattr(self, 'cmbx_zona') else 'Ecuador'
+            if not base_rep:
+                base_rep = os.path.join(self.directorio_trabajo, 'reportes')
+            directorio_salida = os.path.join(base_rep, zona_rep)
+            os.makedirs(directorio_salida, exist_ok=True)
+
+            per_str = getattr(self, 'periodo_reporte', '')
+            if per_str.startswith('Período: '):
+                nombre_base = per_str[9:].replace('/', '_').strip()
+            elif per_str:
+                nombre_base = per_str[:10].strip()
+            else:
+                nombre_base = f"estadistica_{zona_rep}"
+
+            sufijo_modo = "_curva_diaria" if modo_curva_diaria else ""
+            ruta_sugerida = construir_ruta_grafico_estadistico(
+                directorio_salida, nombre_base, extension=".svg", sufijo_modo=sufijo_modo
+            )
+            ruta_elegida, _ = QFileDialog.getSaveFileName(
+                self,
+                "Guardar Gráfico Estadístico Vectorial",
+                ruta_sugerida,
+                "Gráfico Vectorial SVG (*.svg);;Documento Vectorial PDF (*.pdf)",
+            )
+            if not ruta_elegida:
+                return
+
+            perfil_mapa = obtener_perfil_mapa(self.cmbx_zona.currentIndex(), es_periodo=True)
+            es_matriz = perfil_mapa.get('tipo_resumen_estadistico') == 'matriz_global'
+            # Asegurar compatibilidad si self.resumen no tiene fila 'Total:' insertada en índice 1
+            resumen_para_grafico = list(self.resumen)
+            if es_matriz and len(resumen_para_grafico) >= 2 and not (
+                isinstance(resumen_para_grafico[1], (list, tuple))
+                and len(resumen_para_grafico[1]) > 0
+                and str(resumen_para_grafico[1][0]).startswith("Total")
+            ):
+                resumen_para_grafico.insert(1, ["Total:", 0, 0, 0, 0, 0, 0, 0])
+
+            titulo_graf = f"Estadística de Registros Sísmicos ({per_str or zona_rep})"
+            info_exp = exportar_grafico_estadistico_vectorial(
+                ruta_salida=ruta_elegida,
+                resumen=resumen_para_grafico,
+                fecha_ini=self.fecha_ini,
+                titulo=titulo_graf,
+                es_resumen_matriz=es_matriz,
+                modo_curva_diaria=modo_curva_diaria,
+            )
+            msg_ok = (
+                f"✓ Gráfico estadístico vectorial exportado:\n"
+                f"  • Archivo: {info_exp['ruta']}\n"
+                f"  • Modo: {info_exp['modo']} ({info_exp['unidad']}, {info_exp['puntos']} puntos)\n"
+                f"  • Procesados (SISMOS): {info_exp['total_procesados']} | No Procesados (FF): {info_exp['total_ff']}"
+            )
+            self._registrar_bitacora(msg_ok)
+            QMessageBox.information(self, "Exportación Vectorial Exitosa", msg_ok)
+        except Exception as e:
+            QMessageBox.critical(self, "Error al Exportar Gráfico Estadístico", f"No se pudo generar el gráfico:\n{e}")
+
     def inicializar_variables(self):
         self.eventos=[]
         self.eventos_reporte=[["Nº","Fecha; Hora (UTC)","Evento","Magn.","Prof.(km)","Lat.","Long.","Ubicación"]]
@@ -763,6 +882,7 @@ class Reporte_periodo(QMainWindow):
         self.archivo_reportes_total=directorio_+nombre_+"_rep_total.csv"
         self.archivo_cat_men=directorio_+nombre_+"_cat.csv"
         self.archivo_res_men=directorio_+nombre_+"_res.csv"
+        self.archivo_res_prof=construir_ruta_resumen_profundidad(directorio_, nombre_)
         self.archivo_responsables_=directorio_+nombre_+"_responsables.csv"#Archivo con el numero total de eventos por responsable
         self.archivo_est_men=directorio_+nombre_+"_est.csv"#Archivo con los resumenes
         self.archivo_1_pdf=directorio_+nombre_+"_pdf1.pdf"
@@ -798,6 +918,11 @@ class Reporte_periodo(QMainWindow):
                 escritor_csv = csv.writer(archivo_grabar,delimiter=';')
                 for i in range(0,len(self.reporte_total)):
                     escritor_csv.writerow(self.reporte_total[i])
+        resumen_prof_rsa = construir_resumen_profundidad_rsa(self.catalogo, self.fecha_ini, self.fecha_fin)
+        with open(self.archivo_res_prof, 'w', newline='', encoding='utf-8') as archivo_prof:
+            escritor_prof = csv.writer(archivo_prof, delimiter=';')
+            for fila_p in resumen_prof_rsa.get('tabla_csv', []):
+                escritor_prof.writerow(fila_p)
         cont_sismos=0
         cont_FF=0
         cont_FC=0
