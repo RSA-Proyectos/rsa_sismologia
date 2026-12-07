@@ -1,6 +1,6 @@
 # Reglas del Agente - `rsa_sismologia`
 
-Este archivo define las reglas de comportamiento, restricciones y pautas técnicas que deben seguir tanto **Codex** como **Antigravity** al operar dentro de este repositorio.
+Este archivo define las reglas de comportamiento, restricciones y pautas técnicas que deben seguir **Codex**, **Antigravity**, **DeepSeek** y cualquier otro agente de IA que opere dentro de este repositorio (desde VS Code, terminal o API).
 
 ---
 
@@ -154,6 +154,25 @@ Revisa los archivos del directorio [DIRECTORIO] para que entiendas el contexto a
 2. `Extrae o actualiza el ADR de las decisiones tomadas durante la sesión, según la skill extraer_adr.md.`
 3. `Genera la transición técnica de esta sesión según la skill crear_transicion_tecnica.md.`
 4. `Genera un resumen detallado de todos los cambios y archivos modificados durante esta sesión.`
+
+---
+
+## 7. Compatibilidad Multi-Agente (DeepSeek / VS Code / CLI)
+
+Para garantizar que modelos **DeepSeek** (`deepseek-chat` / `deepseek-reasoner`) u otros agentes en VS Code y terminal carguen automáticamente este manifiesto **sin duplicar las reglas**, el repositorio mantiene archivos puente ligeros que referencian a `AGENTS.md`, `.agents/rules/` y `.agents/skills/`:
+
+| Cliente / Herramienta (compatible con DeepSeek) | Archivo Puente | Comportamiento |
+| :--- | :--- | :--- |
+| **Cline** (VS Code + API DeepSeek / Ollama) | [`.clinerules`](file:///c:/proyectos/rsa_sismologia/.clinerules) | Carga automática al abrir el workspace. |
+| **Roo Code** (VS Code + API DeepSeek / Ollama) | [`.roorules`](file:///c:/proyectos/rsa_sismologia/.roorules) | Carga automática al abrir el workspace. |
+| **Continue.dev** (VS Code + DeepSeek) | [`.continue/rules/rsa-sismologia.md`](file:///c:/proyectos/rsa_sismologia/.continue/rules/rsa-sismologia.md) | Regla persistente (`alwaysApply: true`). |
+| **Cursor** (con modelo DeepSeek) | [`.cursorrules`](file:///c:/proyectos/rsa_sismologia/.cursorrules) | Carga automática en cada sesión. |
+| **Aider** (CLI con `--model deepseek/deepseek-chat`) | [`.aider.conf.yml`](file:///c:/proyectos/rsa_sismologia/.aider.conf.yml) | Precarga `AGENTS.md` y desactiva `auto-commits: false` (Regla Madre 1). |
+| **DeepSeek Web / API directa** | [`.agents/deepseek_system_prompt.md`](file:///c:/proyectos/rsa_sismologia/.agents/deepseek_system_prompt.md) | Prompt de sistema compacto listo para pegar. |
+
+> [!NOTE]
+> La fuente canónica de verdad sigue siendo únicamente **`AGENTS.md`** (Reglas Madres y contratos) junto con **`.agents/rules/`** y **`.agents/skills/`**. Ningún archivo puente debe duplicar ni contradecir este manifiesto.
+
 
 
 

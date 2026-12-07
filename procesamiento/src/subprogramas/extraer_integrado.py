@@ -25,7 +25,7 @@ from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QMainWindow, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QWidget, QLabel, QMessageBox, QCheckBox,
-                             QPushButton, QScrollArea, QFrame)
+                             QPushButton, QScrollArea, QFrame, QGroupBox)
 
 
 from PyQt5 import uic
@@ -808,68 +808,97 @@ class estaciones_(QDialog):
         sep.setFrameShadow(QFrame.Sunken)
         layout_principal.addWidget(sep)
 
-        # Fila inferior 1: controles globales (PLOT TODOS, FILTRO TODOS, ANALÓGICOS, Mostrar todas)
-        fila_ctrl_1 = QHBoxLayout()
-        fila_ctrl_1.setSpacing(12)
+        # Panel inferior organizado en 3 áreas bien diferenciadas:
+        # 1) Acciones globales (PLOT TODOS / FILTRO TODOS apilados)
+        # 2) Selección por grupo y cercanía (ANALÓGICOS + futuros grupos + MÁS CERCANAS)
+        # 3) Botones de acción (Todas / Salir)
+        panel_inferior = QHBoxLayout()
+        panel_inferior.setSpacing(10)
 
-        self.ck_box_todos = QCheckBox("PLOT TODOS", self)
+        # --- Área 1: Acciones globales ---
+        self.grp_acciones_globales = QGroupBox("Acciones globales", self)
+        layout_globales = QVBoxLayout(self.grp_acciones_globales)
+        layout_globales.setContentsMargins(10, 6, 12, 6)
+        layout_globales.setSpacing(6)
+
+        self.ck_box_todos = QCheckBox("PLOT TODOS", self.grp_acciones_globales)
         self.ck_box_todos.setChecked(True)
-        fila_ctrl_1.addWidget(self.ck_box_todos)
+        layout_globales.addWidget(self.ck_box_todos)
 
-        self.ck_box_filtros = QCheckBox("FILTRO TODOS", self)
+        self.ck_box_filtros = QCheckBox("FILTRO TODOS", self.grp_acciones_globales)
         self.ck_box_filtros.setChecked(False)
-        fila_ctrl_1.addWidget(self.ck_box_filtros)
+        layout_globales.addWidget(self.ck_box_filtros)
 
-        self.ck_box_analogicos = QCheckBox("ANALÓGICOS (16)", self)
+        panel_inferior.addWidget(self.grp_acciones_globales, 0)
+
+        # --- Área 2: Selección por grupo y cercanía (extensible para nuevos filtros) ---
+        self.grp_seleccion_grupos = QGroupBox("Selección por grupo y cercanía", self)
+        layout_grupos = QVBoxLayout(self.grp_seleccion_grupos)
+        layout_grupos.setContentsMargins(10, 6, 10, 6)
+        layout_grupos.setSpacing(6)
+
+        # Subfila superior: checkboxes de grupos de estaciones (listo para añadir más grupos)
+        self.fila_grupos_estaciones = QHBoxLayout()
+        self.fila_grupos_estaciones.setSpacing(12)
+
+        self.ck_box_analogicos = QCheckBox("ANALÓGICOS (16)", self.grp_seleccion_grupos)
         self.ck_box_analogicos.setToolTip(
             "Marca las 16 primeras estaciones habilitadas (red analógica, índices 0–15) presentes en el evento."
         )
         self.ck_box_analogicos.setChecked(False)
-        fila_ctrl_1.addWidget(self.ck_box_analogicos)
+        self.fila_grupos_estaciones.addWidget(self.ck_box_analogicos)
+        self.fila_grupos_estaciones.addStretch(1)
+        layout_grupos.addLayout(self.fila_grupos_estaciones)
 
-        fila_ctrl_1.addStretch(1)
+        # Subfila inferior: selección condicionada por cercanía geográfica
+        fila_cercanas = QHBoxLayout()
+        fila_cercanas.setSpacing(8)
 
-        self.btn_mostrar_todas = QPushButton("Mostrar todas", self)
-        self.btn_mostrar_todas.setToolTip(
-            "Muestra todas las estaciones con señal en el evento (incluyendo las desmarcadas previamente)."
-        )
-        self.btn_mostrar_todas.clicked.connect(self.mostrar_todas_estaciones)
-        fila_ctrl_1.addWidget(self.btn_mostrar_todas)
-
-        layout_principal.addLayout(fila_ctrl_1)
-
-        # Fila inferior 2: selección condicionada por cercanía geográfica + botón Salir
-        fila_ctrl_2 = QHBoxLayout()
-        fila_ctrl_2.setSpacing(8)
-
-        self.ck_box_cercanas = QCheckBox("MÁS CERCANAS", self)
+        self.ck_box_cercanas = QCheckBox("MÁS CERCANAS", self.grp_seleccion_grupos)
         self.ck_box_cercanas.setToolTip(
             "Disponible solo cuando hay exactamente 1 estación marcada en PLOT. "
             "Busca y marca las estaciones con señal dentro del radio indicado."
         )
         self.ck_box_cercanas.setChecked(False)
         self.ck_box_cercanas.setEnabled(False)
-        fila_ctrl_2.addWidget(self.ck_box_cercanas)
+        fila_cercanas.addWidget(self.ck_box_cercanas)
 
-        self.spbox_radio_km = QSpinBox(self)
+        self.spbox_radio_km = QSpinBox(self.grp_seleccion_grupos)
         self.spbox_radio_km.setRange(5, 500)
         self.spbox_radio_km.setSingleStep(5)
         self.spbox_radio_km.setValue(50)
         self.spbox_radio_km.setSuffix(" km")
         self.spbox_radio_km.setFixedWidth(78)
         self.spbox_radio_km.setToolTip("Radio geográfico en kilómetros desde la estación de referencia.")
-        fila_ctrl_2.addWidget(self.spbox_radio_km)
+        fila_cercanas.addWidget(self.spbox_radio_km)
 
-        self.lbl_estado_cercanas = QLabel("Marque 1 estación para buscar cercanas", self)
+        self.lbl_estado_cercanas = QLabel("Marque 1 estación para buscar cercanas", self.grp_seleccion_grupos)
         self.lbl_estado_cercanas.setStyleSheet("color: #546E7A; font-size: 8.5pt;")
-        fila_ctrl_2.addWidget(self.lbl_estado_cercanas, 1)
+        fila_cercanas.addWidget(self.lbl_estado_cercanas, 1)
+
+        layout_grupos.addLayout(fila_cercanas)
+        panel_inferior.addWidget(self.grp_seleccion_grupos, 1)
+
+        # --- Área 3: Botones de acción ---
+        col_botones = QVBoxLayout()
+        col_botones.setSpacing(6)
+        col_botones.addStretch(1)
+
+        self.btn_mostrar_todas = QPushButton("Mostrar todas", self)
+        self.btn_mostrar_todas.setMinimumWidth(88)
+        self.btn_mostrar_todas.setToolTip(
+            "Muestra todas las estaciones con señal en el evento (incluyendo las desmarcadas previamente)."
+        )
+        self.btn_mostrar_todas.clicked.connect(self.mostrar_todas_estaciones)
+        col_botones.addWidget(self.btn_mostrar_todas)
 
         self.Btn_salir = QPushButton("Salir", self)
-        self.Btn_salir.setMinimumWidth(84)
+        self.Btn_salir.setMinimumWidth(88)
         self.Btn_salir.clicked.connect(self.Salir_)
-        fila_ctrl_2.addWidget(self.Btn_salir)
+        col_botones.addWidget(self.Btn_salir)
 
-        layout_principal.addLayout(fila_ctrl_2)
+        panel_inferior.addLayout(col_botones, 0)
+        layout_principal.addLayout(panel_inferior)
 
         # Conexión de señales globales
         self.ck_box_todos.toggled.connect(self.validar)

@@ -314,3 +314,26 @@ def lectura_eventos(archivo):
         hora_sismo=0
     return(text,hora_sismo)
 
+
+
+# =============================================================================
+# Re-exports canónicos de formatos Kinemetrics (.EVT / .PAR / .SSA)
+# =============================================================================
+try:
+    from motores.rsa_kinemetrics_evt import (
+        RegistroEVT,
+        ParametrosAltusPAR,
+        leer_evt,
+        leer_par,
+        escribir_par,
+        formatear_par_fpr,
+    )
+    from motores.rsa_kinemetrics_ssa import (
+        RegistroSSA,
+        leer_ssa,
+        exportar_ssa2asc,
+        exportar_ssa_a_evt,
+        exportar_ssa_a_mseed,
+    )
+except Exception:
+    pass

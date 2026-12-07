@@ -45,7 +45,7 @@ from metodos_sismicos import detectar_y_marcar_fases
 from metodos_gestion import obtener_directorios, cargar_parametros, parametros_estaciones
 from gestor_fases import GestorFases
 from rsa_procesamiento import archivos_fast, verificar_coincidencias, lectura_rsa
-from rsa_fasthypo import DialogoLocalizarFastHypo, EventoP, FaseEstacionP
+from motores.rsa_fasthypo import DialogoLocalizarFastHypo, EventoP, FaseEstacionP
 
 
 def _colores_residual_fasthypo(residual: float):

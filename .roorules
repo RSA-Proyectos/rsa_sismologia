@@ -1,0 +1,16 @@
+# Reglas de Compatibilidad para Roo Code (DeepSeek / Multi-Agente) — rsa_sismologia
+
+Antes de realizar cualquier análisis o modificación en este repositorio, **DEBES leer y cumplir estrictamente**:
+1. `AGENTS.md` (fuente canónica y Reglas Madres inviolables).
+2. `.agents/rules/00-prioridad-y-alcance.md` y las reglas temáticas en `.agents/rules/`.
+3. El archivo de contexto `<script>_contx.md` del módulo que vayas a intervenir.
+4. Las skills en `.agents/skills/` cuando el usuario las invoque.
+
+## Recordatorio Obligatorio (referencia a AGENTS.md)
+- **Prohibido ejecutar `git commit`, `git push` o acceder a GitHub** (Reglas Madres 1 y 2). Ante solicitudes de commit, solo redacta el mensaje.
+- **Idioma**: todo código, comentarios, docstrings y explicaciones en **español**.
+- **Entorno**: Windows + Python 3.9, PyQt5 mediante archivos `.ui` (`uic.loadUi`), manteniendo firmas de métodos y compatibilidad con datos sismológicos.
+- **Datos de producción**: nunca modificar archivos en `G:\Mi unidad\DIA\` ni unidades operativas.
+- **Scope Lock**: opera solo dentro del directorio autorizado por el usuario en la sesión.
+
+Fuente de verdad única: `AGENTS.md`.

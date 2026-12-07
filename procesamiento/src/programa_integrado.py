@@ -57,6 +57,7 @@ from subprogramas.configuracion_sistema import (
     Restaurar_programa,
 )
 from subprogramas.calibrar_magnitud_md import Calibrar_magnitud_md
+from subprogramas.acel_rsa import Ingresar_evt
 from rsa_procesamiento import extraer_dia
 from rsa_utilidades import cargar_config_local_pc, verificar_permiso_respaldo_pc
 from ayuda_contextual import mostrar_dialogo_ayuda_contextual
@@ -661,7 +662,18 @@ class VentanaPrincipal(QMainWindow):
         QMessageBox.information(self, 'Configuración', 'Ingresar datos de estación en registro continuo.')
 
     def ingresar_datos_estacion_ev(self):
-        QMessageBox.information(self, 'Configuración', 'Ingresar eventos de estaciones acelerográficas (EVT).')
+        """Cargar subprograma de Ingreso de Eventos de Estaciones Acelerográficas (Acel-RSA)."""
+        widget_evt = Ingresar_evt(
+            self.archivo,
+            self.directorio_trabajo,
+            self.responsable,
+            self.periodo,
+        )
+        self.cargar_widget_menu(
+            widget_evt,
+            'PROCESAMIENTO INTEGRADO - INGRESAR EVENTOS DE ESTACIONES ACELEROGRAFICAS (ACEL-RSA)',
+            True,
+        )
 
     def ingresar_IGEPN(self):
         """Cargar menú de ingreso IGEPN"""

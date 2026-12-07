@@ -738,3 +738,15 @@ def hoja_seniales_(directorio_trabajo,lienzo,evento_catalogo,evento_generar,even
 
 
 
+
+
+# =============================================================================
+# Re-exports canónicos de reportes PDF de acelerogramas (rsa_pdf_acelerograma.py)
+# =============================================================================
+try:
+    from rsa_pdf_acelerograma import (
+        generar_pdf_completo,
+        generar_pdf_completo as generar_pdf_acelerograma_completo,
+    )
+except Exception:
+    pass

@@ -60,7 +60,7 @@ def extraer_hasta_directorio(ruta_completa: str, nombre_directorio: str) -> str:
 ruta_librerias = os.path.dirname(os.path.abspath(__file__))
 ruta_proyecto = extraer_hasta_directorio(ruta_librerias, "procesamiento")
 if not ruta_proyecto:
-    ruta_proyecto = os.path.abspath(os.path.join(ruta_librerias, "..", ".."))
+    ruta_proyecto = os.path.abspath(os.path.join(ruta_librerias, "..", "..", ".."))
 ruta_datos_fasthypo = os.path.abspath(os.path.join(ruta_proyecto, "datos", "fasthypo"))
 ruta_datos_gis = os.path.abspath(os.path.join(ruta_proyecto, "datos", "GIS"))
 

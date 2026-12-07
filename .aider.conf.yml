@@ -1,0 +1,22 @@
+# Configuración de Aider para rsa_sismologia (compatible con DeepSeek API)
+# Ejemplo de uso en PowerShell:
+#   $env:DEEPSEEK_API_KEY="sk-..."
+#   aider --model deepseek/deepseek-chat
+#   aider --model deepseek/deepseek-reasoner
+
+# Regla Madre 1 (AGENTS.md): PROHIBIDO ejecutar commits automáticos
+auto-commits: false
+dirty-commits: false
+attribute-author: false
+attribute-committer: false
+
+# Precargar el manifiesto canónico y la regla de jerarquía normativa (solo lectura)
+read:
+  - AGENTS.md
+  - .agents/rules/00-prioridad-y-alcance.md
+  - .agents/rules/10-codigo-python.md
+  - .agents/rules/40-prohibiciones.md
+
+# Idioma de respuesta y formato
+chat-language: es
+encoding: utf-8

@@ -15,10 +15,12 @@ from typing import Optional
 from PyQt5 import QtCore, QtGui, QtWidgets, uic
 
 RUTA_SRC = Path(__file__).resolve().parent
-if str(RUTA_SRC) not in sys.path:
-    sys.path.insert(0, str(RUTA_SRC))
+RUTA_LIBRERIAS_PROC = RUTA_SRC.parent.parent / "procesamiento" / "src" / "librerias"
+for _ruta_sys in (str(RUTA_LIBRERIAS_PROC), str(RUTA_SRC)):
+    if _ruta_sys not in sys.path:
+        sys.path.insert(0, _ruta_sys)
 
-from kinemetrics_comm import (
+from motores.rsa_kinemetrics_comm import (
     ClienteBlockModeAltus,
     ClienteMonitorAltus,
     TransporteBase,
@@ -27,14 +29,14 @@ from kinemetrics_comm import (
     TransporteTCP,
     listar_puertos_seriales,
 )
-from kinemetrics_evt import (
+from motores.rsa_kinemetrics_evt import (
     ParametrosAltusPAR,
     escribir_par,
     formatear_par_fpr,
     leer_evt,
     leer_par,
 )
-from kinemetrics_ssa import (
+from motores.rsa_kinemetrics_ssa import (
     exportar_ssa2asc,
     exportar_ssa_a_evt,
     exportar_ssa_a_mseed,

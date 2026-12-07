@@ -19,7 +19,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy import signal
 
-from kinemetrics_evt import GRAVEDAD_CUENCA_GAL, GRAVEDAD_ESTANDAR_GAL
+from motores.rsa_kinemetrics_evt import GRAVEDAD_CUENCA_GAL, GRAVEDAD_ESTANDAR_GAL
 
 
 @dataclass

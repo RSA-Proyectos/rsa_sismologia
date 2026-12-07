@@ -1,0 +1,16 @@
+# Reglas de Compatibilidad para Cline (DeepSeek / Multi-Agente) — rsa_sismologia
+
+Antes de realizar cualquier análisis o modificación en este repositorio, **DEBES leer y cumplir estrictamente**:
+1. `AGENTS.md` (fuente canónica y Reglas Madres inviolables).
+2. `.agents/rules/00-prioridad-y-alcance.md` y el resto de reglas aplicables en `.agents/rules/`.
+3. El archivo de contexto `<script>_contx.md` asociado a cualquier módulo Python que vayas a tocar.
+4. Las skills en `.agents/skills/` cuando el usuario solicite contexto, ADR, transición técnica o auditoría.
+
+## Recordatorio Obligatorio (sin reemplazar a AGENTS.md)
+- **NUNCA ejecutes `git commit`, `git push` ni interactúes con GitHub** (Reglas Madres 1 y 2). Si el usuario pide commit, solo redacta el título y mensaje propuesto.
+- **Idioma**: código, variables, funciones, comentarios y respuestas siempre en **español**.
+- **Entorno**: Windows + Python 3.9 (`pathlib.Path` / `os.path.join`), PyQt5 siempre mediante archivos `.ui` (`uic.loadUi`), sin romper firmas ni esquemas de datos existentes.
+- **Datos operativos**: nunca modificar ni escribir sobre unidades de datos de producción (`G:\Mi unidad\DIA\`, `O:\`, `K:\`, `M:\`, `P:\`, `L:\`, `N:\`).
+- **Scope Lock**: respeta el directorio de trabajo exclusivo que indique el usuario en la sesión.
+
+Ante cualquier duda o conflicto entre archivos, prevalece la jerarquía de `AGENTS.md` y `.agents/rules/00-prioridad-y-alcance.md`.

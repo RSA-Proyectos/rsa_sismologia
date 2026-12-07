@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>DialogoCompararEventoDIA</class>
+ <widget class="QDialog" name="DialogoCompararEventoDIA">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1280</width>
+    <height>700</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Comparación de Evento Acelerográfico (.EVT) vs Catálogo DIA/ (Tiempo + FFT + Mapa Ecuador)</string>
+  </property>
+  <layout class="QVBoxLayout" name="layout_comparar">
+   <property name="spacing"><number>6</number></property>
+   <item>
+    <layout class="QHBoxLayout" name="layout_barra_sup">
+     <item>
+      <widget class="QLabel" name="lbl_sel_canal_evt">
+       <property name="text"><string>Canal .EVT:</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="cmb_canal_evt_dialog">
+       <property name="minimumSize"><size><width>115</width><height>0</height></size></property>
+       <property name="toolTip"><string>Seleccione el canal / componente del acelerógrafo (.EVT) a graficar y comparar</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_sel_est">
+       <property name="text"><string>Estación ref. DIA/:</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="cmb_estacion_dialog">
+       <property name="minimumSize"><size><width>130</width><height>0</height></size></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_info_comparacion">
+       <property name="text"><string>Evento: —</string></property>
+       <property name="wordWrap"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer_comp">
+       <property name="orientation"><enum>Qt::Horizontal</enum></property>
+       <property name="sizeHint" stdset="0"><size><width>20</width><height>20</height></size></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_cerrar_comp">
+       <property name="text"><string>Cerrar</string></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item stretch="1">
+    <widget class="QWidget" name="widget_canvas_comparacion">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>1</horstretch>
+       <verstretch>1</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QVBoxLayout" name="layout_canvas_comparacion">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

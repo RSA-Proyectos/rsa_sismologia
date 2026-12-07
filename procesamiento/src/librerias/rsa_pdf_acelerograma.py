@@ -32,7 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from procesamiento_acel import (
+from rsa_acel_dominio import (
     MetricasAcelerograma,
     ResultadoEspectroFourier,
     ResultadoEspectroRespuesta,

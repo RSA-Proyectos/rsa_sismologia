@@ -14,6 +14,13 @@ Genera el reporte de disparos (.TRG) y opcionalmente una tabla CSV.
 
 from __future__ import annotations
 
+
+import sys as _sys_lib
+from pathlib import Path as _Path_lib
+_DIR_LIB_PROC = str(_Path_lib(__file__).resolve().parent.parent.parent / 'procesamiento' / 'src' / 'librerias')
+if _DIR_LIB_PROC not in _sys_lib.path:
+    _sys_lib.path.insert(0, _DIR_LIB_PROC)
+
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +28,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from scipy.signal import butter, lfilter, lfilter_zi
 
-from kinemetrics_evt import FILTROS_IIR_TRIGGER, InfoCanalEVT, RegistroEVT, leer_evt
+from motores.rsa_kinemetrics_evt import FILTROS_IIR_TRIGGER, InfoCanalEVT, RegistroEVT, leer_evt
 
 
 # Bandas oficiales de los filtros de disparo Altus (KWHDRS.H & 302219p.pdf)

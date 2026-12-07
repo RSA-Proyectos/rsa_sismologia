@@ -22,7 +22,7 @@ from struct import unpack
 from typing import Dict, List, Optional
 import numpy as np
 
-from kinemetrics_evt import (
+from motores.rsa_kinemetrics_evt import (
     GRAVEDAD_CUENCA_GAL,
     GRAVEDAD_KW_GAL,
     escribir_evt_desde_series,

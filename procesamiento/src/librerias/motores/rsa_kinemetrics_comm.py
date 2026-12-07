@@ -28,7 +28,7 @@ from struct import pack, unpack
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from kinemetrics_evt import (
+from motores.rsa_kinemetrics_evt import (
     EPOCA_ALTUS,
     FUENTES_RELOJ_ALTUS,
     ParametrosAltusPAR,

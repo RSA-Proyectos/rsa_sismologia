@@ -3,10 +3,17 @@
 
 from __future__ import annotations
 
+
+import sys as _sys_lib
+from pathlib import Path as _Path_lib
+_DIR_LIB_PROC = str(_Path_lib(__file__).resolve().parent.parent.parent / 'procesamiento' / 'src' / 'librerias')
+if _DIR_LIB_PROC not in _sys_lib.path:
+    _sys_lib.path.insert(0, _DIR_LIB_PROC)
+
 import argparse
 from pathlib import Path
 
-from kinemetrics_ssa import exportar_ssa2asc
+from motores.rsa_kinemetrics_ssa import exportar_ssa2asc
 
 
 def main() -> int:

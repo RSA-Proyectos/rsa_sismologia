@@ -1,0 +1,15 @@
+# Reglas de Compatibilidad para Cursor (DeepSeek / Multi-Agente) — rsa_sismologia
+
+Este repositorio tiene su manifiesto canónico en `AGENTS.md` y su capa normativa en `.agents/rules/` y `.agents/skills/`.
+
+Antes de editar o depurar cualquier archivo:
+1. Lee `AGENTS.md` y `.agents/rules/00-prioridad-y-alcance.md`.
+2. Lee el archivo de contexto `<script>_contx.md` correspondiente al módulo bajo intervención.
+3. Aplica las reglas específicas de `.agents/rules/` (`10-codigo-python.md`, `20-interfaz-pyqt5.md`, `30-datos-sismologicos.md`, `40-prohibiciones.md`, `50-sesion-documentacion.md`).
+
+Restricciones inviolables (definidas en `AGENTS.md`):
+- PROHIBIDO ejecutar `git commit`, `git push` o interactuar con GitHub (solo redactar mensajes de commit cuando el usuario lo pida).
+- Código, identificadores, comentarios y comunicación siempre en español.
+- Entorno Windows + Python 3.9; interfaces PyQt5 siempre mediante archivos `.ui` (`uic.loadUi`).
+- No alterar esquemas de datos, nombres de widgets `.ui` ni firmas existentes sin autorización.
+- Respetar el Scope Lock de sesión y no tocar datos operativos de producción.

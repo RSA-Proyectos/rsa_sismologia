@@ -1844,3 +1844,19 @@ def espectro_respuesta(acelerograma, dt,factor,directorio):
 
 
 
+
+
+# =============================================================================
+# Re-exports canónicos de gestión de lotes e inserción EVT en DIA/ (rsa_lote_evt.py)
+# =============================================================================
+try:
+    from rsa_lote_evt import (
+        ItemLoteEVT,
+        ResultadoInsercionDIA,
+        analizar_evento,
+        escanear_carpeta_evt,
+        exportar_reporte_insercion_dia_csv,
+        insertar_evt_en_dia,
+    )
+except Exception:
+    pass

@@ -1601,6 +1601,229 @@ def _ayuda_subprograma_reconstruccion_eventos(widget) -> dict:
     }
 
 
+def _ayuda_subprograma_acel_rsa(widget) -> dict:
+    """
+    Ayuda contextual completa (5 pestañas + diagnóstico en vivo) para `Ingresar_evt`
+    (`subprogramas/acel_rsa.py`), al mismo nivel de detalle que el manual completo
+    del programa independiente.
+    """
+    v = getattr(widget, "_ventana_interna", widget)
+    items = getattr(v, "items_lote", []) or []
+    carp_evt = getattr(v, "carpeta_raiz_lote", None)
+    ruta_act = getattr(v, "ruta_actual", None)
+    dir_dia_txt = v.txt_dir_dia.text().strip() if hasattr(v, "txt_dir_dia") else ""
+
+    n_tot = len(items)
+    n_sismo = sum(1 for it in items if getattr(it, "estado_revision", "") == "Sismo")
+    n_ruido = sum(1 for it in items if getattr(it, "estado_revision", "") == "Ruido")
+    n_pend = sum(1 for it in items if getattr(it, "estado_revision", "") == "Pendiente")
+    n_ins = sum(1 for it in items if getattr(it, "estado_insercion_dia", "") == "Insertado")
+
+    if n_tot == 0:
+        estado_vivo = (
+            "<b>Estado actual:</b> Sin carpeta ni archivo cargado. "
+            "Use <b>Abrir Carpeta (Lote)...</b> para barrer un directorio de archivos <code>.EVT</code> "
+            "(cargando automáticamente cualquier <code>clasificacion_evt.csv</code> existente) o "
+            "<b>Abrir Archivo Individual...</b> para analizar un único registro."
+        )
+        indice_inicial = 0
+    elif n_pend > 0:
+        estado_vivo = (
+            f"<b>Estado actual:</b> Lote activo en <code>{carp_evt or (ruta_act.parent if ruta_act else '')}</code> "
+            f"— <b>{n_tot}</b> archivo(s) únicos | Pendientes: <b>{n_pend}</b> · Sismos: <b>{n_sismo}</b> · "
+            f"Ruido: <b>{n_ruido}</b> · Insertados en DIA: <b>{n_ins}</b>. "
+            "Revise los eventos pendientes y clasifíquelos como <b>Sismo (A)</b> o <b>Ruido (D)</b>."
+        )
+        indice_inicial = 1
+    elif n_sismo > n_ins:
+        estado_vivo = (
+            f"<b>Estado actual:</b> Depuración lista — hay <b>{n_sismo - n_ins}</b> evento(s) marcados como "
+            f"<b>Sismo</b> pendientes de insertar en <code>{dir_dia_txt or 'Catálogo DIA/'}</code>. "
+            "Puede usar <b>Insertar Lote (Sismos) en DIA</b> en la sección 6."
+        )
+        indice_inicial = 3
+    else:
+        estado_vivo = (
+            f"<b>Estado actual:</b> Lote completo — Sismos: <b>{n_sismo}</b> · Insertados en DIA: <b>{n_ins}</b> · "
+            f"Ruido: <b>{n_ruido}</b>. Puede exportar reportes PDF, espectros, series o volver al menú principal."
+        )
+        indice_inicial = 4
+
+    caja_vivo = f'<div class="caja-estado-vivo">{estado_vivo}</div>'
+
+    # Pestaña 1: Inicio, Origen de Datos y Clasificatorio
+    html_p1 = (
+        ESTILO_HTML_AYUDA
+        + "<h2>1. Origen de Datos, Banner EVT y Clasificatorio Persistente</h2>"
+        + caja_vivo
+        + """
+        <p>Este módulo unifica el análisis acelerográfico de <b>Acel-RSA</b> con la inserción operativa en
+        <code>DIA/</code> (antes en <i>Insercion de estaciones EVT.py</i>), utilizando el lector binario puro
+        Python (<code>motores/rsa_kinemetrics_evt.py</code>) <b>sin depender de VirtualBox</b>.</p>
+
+        <h3>Banner superior destacado</h3>
+        <ul>
+            <li><b>Directorio EVT (por defecto <code>E:\Mi unidad\ACEL</code>):</b> muestra siempre la ruta exacta de los archivos <code>.EVT</code> abiertos,
+                con botón directo <b>Abrir Carpeta EVT</b> y menú desplegable <b>Herramientas EVT ▾</b>.</li>
+            <li><b>Índice Maestro (<code>indice_maestro_evt.csv</code>) y Clasificatorio:</b> resume en un archivo compacto en la raíz
+                todos los <code>.EVT</code> únicos (sin duplicados SHA-1) con su clasificación y el campo <code>en_catalogo_dia</code> (<code>SI</code>/<code>NO</code>).
+                Use <b>Actualizar Índice Maestro</b> para absorber los <code>clasificacion_evt.csv</code> y descargas nuevas en segundo plano (<code>QThread</code>),
+                y <b>Verificar en DIA/</b> (solo lectura) para detectar automáticamente qué eventos ya figuran en el catálogo diario.</li>
+            <li><b>Por Fecha (AAAA)...:</b> valida que la carpeta seleccionada tenga estructura de años de 4 dígitos (<code>AAAA</code>) antes de poblar los combos de <i>Año</i> y <i>Subcarpeta</i>.</li>
+            <li><b>Catálogo DIA:</b> en modo integrado viene heredado en solo lectura desde la sesión activa de <i>Procesamiento Integrado</i>.</li>
+            <li><b>Volver al Menú Principal:</b> cierra el subprograma de forma segura y retorna a la sesión activa de
+                <i>Procesamiento Integrado</i>.</li>
+        </ul>
+
+        <h3>Cómo funciona el Explorador Unificado (Selección Inteligente)</h3>
+        <table>
+            <tr><th>Si marcas en el explorador...</th><th>Qué habilita el sistema automáticamente</th></tr>
+            <tr><td><b>Una carpeta</b> (raíz <code>ACEL</code>, estación <code>PIJL</code>, año <code>2025</code> o descarga)</td><td>Habilita las acciones de lote sobre esa carpeta: <b>Actualizar Índice Maestro</b>, <b>Verificar en DIA/</b>, <b>Insertar Lote (Sismos) en DIA</b>, <b>MiniSEED (Sismos carpeta)</b> y <b>Resumen Lote (.csv)</b>. Deshabilita las acciones exclusivas de archivo individual.</td></tr>
+            <tr><td><b>Un archivo <code>.EVT</code> (o <code>.mseed</code>)</b></td><td>Grafica la señal al instante en el visor derecho y habilita las acciones de evento individual: <b>Aceptar: Sismo (A)</b>, <b>Descartar: Ruido (D)</b>, <b>Insertar Actual en DIA</b>, <b>Parámetros de análisis</b>, <b>Series / Espectro / PEER .AT2 / PDF</b> y <b>Herramientas EVT ▾</b> (<code>.HDR</code>, <code>KW2ASC</code>, <code>KW2CNTS</code>). Deshabilita los botones exclusivos de lote.</td></tr>
+        </table>
+        """
+    )
+
+    # Pestaña 2: Depuración Visual (Sismo vs Ruido)
+    html_p2 = (
+        ESTILO_HTML_AYUDA
+        + "<h2>2. Depuración Visual de Lotes (Sismo vs Ruido)</h2>"
+        + caja_vivo
+        + """
+        <p>Cuando abres una carpeta, el panel izquierdo muestra un <b>árbol jerárquico de carpetas y archivos</b>
+        con contadores por subcarpeta (<code>P</code> = Pendientes, <code>S</code> = Sismos, <code>R</code> = Ruido)
+        y marca <code>CSV OK</code> cuando la subcarpeta ya tiene su <code>clasificacion_evt.csv</code>.</p>
+
+        <h3>Flujo rápido de clasificación</h3>
+        <ol>
+            <li>Al abrir una carpeta con clasificatorio previo, el programa <b>hereda todo el trabajo anterior</b> y salta
+                automáticamente al primer archivo <code>Pendiente</code>.</li>
+            <li>Inspecciona las 3 componentes en el visor derecho y consulta la caja <b>5. Clasificación automática (referencia)</b>.</li>
+            <li>Pulsa <b>Aceptar: Sismo</b> (atajo <code>A</code>) o <b>Descartar: Ruido</b> (atajo <code>D</code>).
+                Cada decisión se guarda <b>al instante</b> en el <code>clasificacion_evt.csv</code> de la carpeta propia
+                del archivo y avanza al siguiente pendiente.</li>
+            <li>Usa el selector <b>Mostrar:</b> (<code>Todos</code>, <code>Solo Pendientes</code>, <code>Solo Sismos</code>,
+                <code>Solo Ruido</code>) para concentrarte en lo que falta revisar o en los sismos listos para insertar.</li>
+        </ol>
+
+        <h3>Código de colores en el árbol</h3>
+        <ul>
+            <li><b>Blanco:</b> <code>Pendiente</code> de revisión.</li>
+            <li><b>Verde claro:</b> clasificado como <code>Sismo</code> (pendiente de insertar en DIA).</li>
+            <li><b>Azul claro (<code>[DIA OK]</code>):</b> ya insertado correctamente en el catálogo <code>DIA/</code>.</li>
+            <li><b>Gris claro:</b> descartado como <code>Ruido</code>.</li>
+            <li><b>Rojo claro:</b> archivo con error de lectura o solo cabecera.</li>
+        </ul>
+
+        <div class="caja-flujo">
+            <b>Deduplicación inteligente SHA-1:</b> Si el mismo archivo <code>.EVT</code> aparece repetido en varias
+            subcarpetas, solo la primera copia entra a la cola de revisión; las copias repetidas quedan registradas
+            automáticamente como <code>Duplicado</code> (con <code>duplicado_de</code>) en el CSV de su carpeta. Si una
+            copia ya estaba clasificada, hereda su clasificación para no perder trabajo previo.
+        </div>
+        """
+    )
+
+    # Pestaña 3: Análisis Acelerográfico y Vistas
+    html_p3 = (
+        ESTILO_HTML_AYUDA
+        + "<h2>3. Parámetros de Análisis Acelerográfico y Vistas del Visor</h2>"
+        + caja_vivo
+        + """
+        <h3>Sección 3 — Parámetros de Análisis (ADR-010)</h3>
+        <table>
+            <tr><th>Parámetro</th><th>Descripción técnica</th></tr>
+            <tr><td><b>Canal</b></td><td>Selecciona la componente activa para el cálculo de velocidad, desplazamiento, Fourier y espectro de respuesta.</td></tr>
+            <tr><td><b>Amortiguamiento ζ (%)</b></td><td>Razón de amortiguamiento del oscilador para el espectro de respuesta (por defecto <code>5.0 %</code>).</td></tr>
+            <tr><td><b>Línea Base — Estándar RSA (Spline 2.5 s)</b></td><td>Método operativo oficial de la RSA (idéntico a <code>rsa_dominio.py</code>): ventana temporal constante de <code>2.5 s</code> invariante a la frecuencia de muestreo <code>fs</code>, sin filtros pasa-altos.</td></tr>
+            <tr><td><b>Línea Base — Boore &amp; Bommer</b></td><td>Recomendado para sismos grandes o interés en períodos largos (<code>T &gt; 2.5 s</code>); habilita <b>Pre-ev (s)</b> y <b>fc inf (Hz)</b>.</td></tr>
+            <tr><td><b>Ninguna (señal cruda)</b></td><td>Muestra la aceleración sin corrección para inspeccionar el offset DC original del sensor.</td></tr>
+        </table>
+
+        <h3>3 Vistas del Visor Derecho Embebido</h3>
+        <ol>
+            <li><b>1. Verificación (Todas las trazas):</b> grafica simultáneamente todos los canales del <code>.EVT</code> para distinguir sismo vs ruido en un segundo.</li>
+            <li><b>2. Acel / Vel / Desp:</b> muestra las 3 historias temporales tras la corrección de línea base junto con PGA, PGV, PGD, Intensidad de Arias y duración significativa <code>D5-95</code>.</li>
+            <li><b>3. Fourier y Espectro:</b> grafica el espectro de amplitud de Fourier (<code>Hz</code>) y el espectro de respuesta/diseño en aceleración (<code>Sa / Spa</code>) tanto en <b>Período T (s)</b> como en <b>Frecuencia f (Hz)</b>.</li>
+        </ol>
+        """
+    )
+
+    # Pestaña 4: Inserción en Catálogo DIA/
+    html_p4 = (
+        ESTILO_HTML_AYUDA
+        + "<h2>4. Inserción Operativa en el Catálogo <code>DIA/</code></h2>"
+        + caja_vivo
+        + """
+        <p>La <b>Sección 6 (Insertar en Catálogo DIA/)</b> realiza el ingreso oficial de los registros acelerográficos
+        a la estructura de directorios diarios de la RSA, reemplazando al antiguo script <i>Insercion de estaciones EVT.py</i>.</p>
+
+        <h3>Opciones de inserción</h3>
+        <ul>
+            <li><b>Tol. (±min):</b> ventana temporal de emparejamiento contra los eventos <code>SISMO</code>, <code>FF</code> o <code>FC</code> de la matriz diaria <code>AAAAMMDD000000.csv</code> (por defecto <code>±5 min</code>).</li>
+            <li><b>Corregir 1980:</b> si el reloj interno del equipo vino reseteado al año 1980, al activar esta casilla se infiere la fecha desde la carpeta <code>AAAAMMDD</code> en la ruta o desde la fecha de modificación (<code>mtime</code>), conservando hora/minuto/segundo. Si está desactivada, los archivos de 1980 se descartan de forma segura sin alterar la matriz.</li>
+            <li><b>Por Serial:</b> opcional; en lugar de guardar el MiniSEED en la carpeta de eventos del día, solicita una carpeta destino y organiza los archivos como <code>&lt;destino&gt;/&lt;SERIAL&gt;/&lt;SERIAL&gt;_AAAAMMDD_HHMMSS.mseed</code>.</li>
+        </ul>
+
+        <h3>Qué ocurre al pulsar <i>Insertar Actual en DIA</i> o <i>Insertar Lote (Sismos) en DIA</i></h3>
+        <ol>
+            <li>Verifica que la estación homologada exista en <code>procesamiento/datos/estaciones.csv</code> y que el evento coincidente figure en <code>AAAAMMDD000000.csv</code>.</li>
+            <li>Ajusta el <code>starttime</code> del <code>Stream</code> al tiempo exacto del evento en catálogo.</li>
+            <li>Escribe el archivo MiniSEED de forma atómica (<code>reclen=512</code>, <code>STEIM1</code> para recuentos enteros o <code>FLOAT32</code>/<code>FLOAT64</code> sin pérdida para punto flotante).</li>
+            <li>Escribe el token canónico de 12 caracteres <b><code>EEEECBFFIISS</code></b> en la columna <code>idx_est + 3</code> y guarda atómicamente la matriz del día <b>únicamente si hubo inserción real</b>.</li>
+            <li>Actualiza <code>clasificacion_evt.csv</code> con <code>estado_insercion_dia = Insertado</code>, marca la fila en azul (<code>[DIA OK]</code>) para evitar re-inserciones y guarda el reporte trazable <code>procesados_insercion_dia.csv</code>.</li>
+        </ol>
+
+        <div class="caja-alerta">
+            <b>Protección de integridad:</b> Si la estación no está en <code>estaciones.csv</code> o el evento no aparece
+            en la matriz del día dentro de la tolerancia, <b>no se escribe MiniSEED ni se toca la matriz del día</b>, y
+            el motivo exacto queda registrado en el reporte.
+        </div>
+        """
+    )
+
+    # Pestaña 5: Exportaciones y Formatos Estándar
+    html_p5 = (
+        ESTILO_HTML_AYUDA
+        + "<h2>5. Exportaciones Estándar y Nomenclatura</h2>"
+        + caja_vivo
+        + """
+        <p>Todos los archivos individuales siguen la nomenclatura oficial <b><code>&lt;EST&gt;_AAAAMMDD_hhmmss</code></b>
+        (ej. <code>DPCI_20260315_142010</code>).</p>
+
+        <table>
+            <tr><th>Botón (Sección 4)</th><th>Formato y contenido generado</th></tr>
+            <tr><td><b>MiniSEED (Solo Sismos)</b></td><td>Exporta archivos <code>.mseed</code> atómicos (<code>reclen=512</code>, <code>STEIM1</code>) a una carpeta externa elegida por el usuario (independiente de la inserción en <code>DIA/</code>).</td></tr>
+            <tr><td><b>Resumen Lote (.csv)</b></td><td>Genera <code>resumen_lote_&lt;carpeta&gt;.csv</code> con todo el inventario depurado, SHA-1, homologación de estación y estado de inserción.</td></tr>
+            <tr><td><b>Series (.csv / .txt)</b></td><td>Exporta <code>Tiempo_s, Aceleracion, Velocidad, Desplazamiento</code> en texto plano estándar.</td></tr>
+            <tr><td><b>Espectro (.csv / .txt)</b></td><td>Exporta <code>Periodo_s, Sa, Spa, Sv, Spv, Sd</code> listo para ETABS, SAP2000 u OpenSees.</td></tr>
+            <tr><td><b>PEER (.AT2)</b></td><td>Exporta la aceleración en <code>g</code> en formato estándar internacional PEER NGA.</td></tr>
+            <tr><td><b>Reporte PDF Completo</b></td><td>PDF unificado de 2 páginas: Pág. 1 con metadatos, método ADR-010, métricas (PGA, PGV, PGD, Arias, D5-95), Acel/Vel/Desp y Fourier; Pág. 2 con Espectro de Respuesta en Período <code>T</code> y Frecuencia <code>f</code>.</td></tr>
+        </table>
+
+        <div class="caja-flujo">
+            <b>Nota:</b> Cuando ejecutas Acel-RSA desde el escritorio (<i>Acel-RSA Python.lnk</i>), dispones además del menú
+            superior <b>Herramientas</b> con el visor de cabecera <code>.HDR</code> y los exportadores Kinemetrics
+            (<code>KW2ASC</code> Voltios y <code>KW2CNTS -G</code> Gales). Para comunicaciones con equipos Altus o archivos
+            <code>.SSA</code>, utiliza <b>QuickTalk RSA Python</b>.
+        </div>
+        """
+    )
+
+    return {
+        "titulo": "Ingreso de Eventos de Estaciones Acelerográficas (Acel-RSA)",
+        "ruta": "Ingreso de Datos → Ingresar eventos de estaciones acelerográficas",
+        "pestanas": [
+            ("1. Origen y Clasificatorio", html_p1),
+            ("2. Depuración (Sismo/Ruido)", html_p2),
+            ("3. Análisis y Vistas", html_p3),
+            ("4. Inserción en DIA/", html_p4),
+            ("5. Exportaciones y PDF", html_p5),
+        ],
+        "indice_activo": indice_inicial,
+    }
+
+
 def _ayuda_subprograma_respaldo_bd(widget) -> dict:
     """Ayuda contextual sensible a la pestaña activa de `RespaldoBaseDatos` (`respaldo_base_datos.py`)."""
     idx_tab = widget.tabs_respaldo.currentIndex() if hasattr(widget, 'tabs_respaldo') else 0
@@ -1688,6 +1911,8 @@ def construir_contexto_vivo(ventana_principal) -> dict:
         return _ayuda_subprograma_reconstruccion_eventos(widget_activo)
     if nombre_clase == 'RespaldoBaseDatos':
         return _ayuda_subprograma_respaldo_bd(widget_activo)
+    if nombre_clase in ('Ingresar_evt', 'WidgetAcelRSAIntegrado'):
+        return _ayuda_subprograma_acel_rsa(widget_activo)
     if nombre_clase == 'Reporte_diario':
         return _ayuda_subprograma_reporte_diario(widget_activo)
     if nombre_clase == 'Reporte_periodo':

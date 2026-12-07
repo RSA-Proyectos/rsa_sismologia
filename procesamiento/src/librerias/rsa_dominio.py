@@ -424,3 +424,22 @@ def intervalo_reporte(fecha_inicio,fecha_final):
 
 
 
+
+
+# =============================================================================
+# Re-exports canónicos de procesamiento acelerográfico (rsa_acel_dominio.py)
+# =============================================================================
+try:
+    from rsa_acel_dominio import (
+        MetricasAcelerograma,
+        ResultadoEspectroFourier,
+        ResultadoEspectroRespuesta,
+        calcular_metricas_acelerograma,
+        corregir_linea_base_boore,
+        corregir_linea_base_spline_rsa,
+        espectro_fourier,
+        espectro_respuesta_newmark,
+        integracion_numerica,
+    )
+except Exception:
+    pass

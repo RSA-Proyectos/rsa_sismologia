@@ -6,10 +6,17 @@ convierte archivos Kinemetrics SSA-1 / SSA-2 (.SSA) a Altus .EVT y/o MiniSEED (.
 
 from __future__ import annotations
 
+
+import sys as _sys_lib
+from pathlib import Path as _Path_lib
+_DIR_LIB_PROC = str(_Path_lib(__file__).resolve().parent.parent.parent / 'procesamiento' / 'src' / 'librerias')
+if _DIR_LIB_PROC not in _sys_lib.path:
+    _sys_lib.path.insert(0, _DIR_LIB_PROC)
+
 import argparse
 from pathlib import Path
 
-from kinemetrics_ssa import exportar_ssa_a_evt, exportar_ssa_a_mseed, generar_texto_ssa_hdr, leer_ssa
+from motores.rsa_kinemetrics_ssa import exportar_ssa_a_evt, exportar_ssa_a_mseed, generar_texto_ssa_hdr, leer_ssa
 
 
 def main() -> int:
