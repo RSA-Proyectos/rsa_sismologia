@@ -61,4 +61,5 @@ dist/
 !procesamiento/modulos externos/Acel_RSA.bat
 !procesamiento/modulos externos/QuickTalk_RSA.bat
 !procesamiento/modulos externos/Entorno_HYPO.bat
+!sincronizar_escritorio_rsa.bat
 desktop.ini
