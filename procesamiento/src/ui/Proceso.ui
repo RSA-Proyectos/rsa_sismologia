@@ -129,6 +129,25 @@
     <string>← Volver</string>
    </property>
   </widget>
+  <widget class="QCheckBox" name="checkBox_omitir_pdf_temporal">
+   <property name="geometry">
+    <rect>
+     <x>12</x>
+     <y>540</y>
+     <width>228</width>
+     <height>20</height>
+    </rect>
+   </property>
+   <property name="toolTip">
+    <string>Solo visible para el administrador RSA: guarda y sincroniza el día al salir sin generar el PDF temporal de revisión.</string>
+   </property>
+   <property name="text">
+    <string>Omitir PDF temporal al salir (RSA)</string>
+   </property>
+   <property name="checked">
+    <bool>false</bool>
+   </property>
+  </widget>
   <widget class="QLabel" name="Lbl_directorio">
    <property name="enabled">
     <bool>true</bool>
@@ -136,7 +155,7 @@
    <property name="geometry">
     <rect>
      <x>20</x>
-     <y>540</y>
+     <y>564</y>
      <width>211</width>
      <height>20</height>
     </rect>

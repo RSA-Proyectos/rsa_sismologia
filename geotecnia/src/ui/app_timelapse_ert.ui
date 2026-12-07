@@ -1,0 +1,404 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VentanaTimeLapseERT</class>
+ <widget class="QMainWindow" name="VentanaTimeLapseERT">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1320</width>
+    <height>800</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Análisis Time-Lapse ERT + Niveles del Embalse — RSA Geotecnia</string>
+  </property>
+  <widget class="QWidget" name="widget_central">
+   <layout class="QVBoxLayout" name="layout_raiz">
+    <property name="spacing">
+     <number>6</number>
+    </property>
+    <property name="leftMargin">
+     <number>8</number>
+    </property>
+    <property name="topMargin">
+     <number>8</number>
+    </property>
+    <property name="rightMargin">
+     <number>8</number>
+    </property>
+    <property name="bottomMargin">
+     <number>8</number>
+    </property>
+    <item>
+     <widget class="QSplitter" name="splitter_principal">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <widget class="QWidget" name="panel_izquierdo">
+       <property name="minimumSize">
+        <size>
+         <width>400</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>500</width>
+         <height>16777215</height>
+        </size>
+       </property>
+       <layout class="QVBoxLayout" name="layout_izq">
+        <property name="spacing">
+         <number>8</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>4</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QGroupBox" name="grupo_serie">
+          <property name="title">
+           <string>1. Serie de Campañas (T0 = Línea Base)</string>
+          </property>
+          <layout class="QVBoxLayout" name="layout_serie">
+           <item>
+            <layout class="QHBoxLayout" name="layout_btns_serie">
+             <item>
+              <widget class="QPushButton" name="btn_agregar_dat">
+               <property name="text">
+                <string>+ Agregar .dat</string>
+               </property>
+               <property name="toolTip">
+                <string>Agregar campañas .dat crudas para inversión Time-Lapse restringida a T0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_agregar_xyz">
+               <property name="text">
+                <string>+ Agregar .xyz</string>
+               </property>
+               <property name="toolTip">
+                <string>Agregar resultados .xyz ya invertidos para comparación Time-Lapse instantánea</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_quitar_epoca">
+               <property name="text">
+                <string>Quitar</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_cargar_niveles">
+               <property name="text">
+                <string>💧 Niveles</string>
+               </property>
+               <property name="toolTip">
+                <string>Cargar niveles del embalse desde CSV/TXT (fecha;nivel_m)</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tabla_epocas"/>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="layout_topo_tl">
+             <item>
+              <widget class="QLineEdit" name="txt_ruta_topo">
+               <property name="readOnly">
+                <bool>true</bool>
+               </property>
+               <property name="placeholderText">
+                <string>Topografía compartida opcional (punto;x;y;z)...</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_abrir_topo">
+               <property name="text">
+                <string>Topo</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_limpiar_topo">
+               <property name="maximumSize">
+                <size>
+                 <width>26</width>
+                 <height>16777215</height>
+                </size>
+               </property>
+               <property name="text">
+                <string>✕</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="grupo_params_tl">
+          <property name="title">
+           <string>2. Parámetros Time-Lapse (solo si usa .dat)</string>
+          </property>
+          <layout class="QFormLayout" name="form_params_tl">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_reg">
+             <property name="text">
+              <string>Regularización:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QComboBox" name="combo_regularizacion">
+             <item>
+              <property name="text">
+               <string>L2 — Suave (Estándar)</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>L1 — Robusta (Bloques nítidos)</string>
+              </property>
+             </item>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_iter">
+             <property name="text">
+              <string>Máx. iteraciones:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QSpinBox" name="spin_max_iter">
+             <property name="minimum">
+              <number>1</number>
+             </property>
+             <property name="maximum">
+              <number>20</number>
+             </property>
+             <property name="value">
+              <number>5</number>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="lbl_alpha_s">
+             <property name="text">
+              <string>Peso línea base (alpha_s):</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QDoubleSpinBox" name="spin_alpha_s">
+             <property name="decimals">
+              <number>1</number>
+             </property>
+             <property name="minimum">
+              <double>0.100000000000000</double>
+             </property>
+             <property name="maximum">
+              <double>100.000000000000000</double>
+             </property>
+             <property name="value">
+              <double>10.000000000000000</double>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0" colspan="2">
+            <widget class="QCheckBox" name="chk_recorte_trapezoidal">
+             <property name="text">
+              <string>Recorte trapezoidal (estilo RES2DINV)</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btn_ejecutar_tl">
+          <property name="minimumSize">
+           <size>
+            <width>0</width>
+            <height>38</height>
+           </size>
+          </property>
+          <property name="styleSheet">
+           <string notr="true">background-color: #15803d; color: white; font-weight: bold; font-size: 10pt;</string>
+          </property>
+          <property name="text">
+           <string>▶ Procesar Serie Time-Lapse</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QProgressBar" name="barra_progreso">
+          <property name="value">
+           <number>0</number>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_exp_tl">
+          <item>
+           <widget class="QPushButton" name="btn_exportar_xyz_tl">
+            <property name="enabled">
+             <bool>false</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>34</height>
+             </size>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">background-color: #0284c7; color: white; font-weight: bold;</string>
+            </property>
+            <property name="text">
+             <string>💾 Exportar .xyz Time-Lapse</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_exportar_png_tl">
+            <property name="enabled">
+             <bool>false</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>34</height>
+             </size>
+            </property>
+            <property name="text">
+             <string>🖼 Guardar PNG</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QPlainTextEdit" name="txt_log">
+          <property name="maximumSize">
+           <size>
+            <width>16777215</width>
+            <height>150</height>
+           </size>
+          </property>
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+          <property name="styleSheet">
+           <string notr="true">font-family: Consolas, monospace; font-size: 9pt;</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="panel_derecho">
+       <layout class="QVBoxLayout" name="layout_der">
+        <property name="spacing">
+         <number>6</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="layout_sel_tl">
+          <item>
+           <widget class="QLabel" name="lbl_epoca">
+            <property name="text">
+             <string>Época:</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="combo_epoca_tl">
+            <property name="enabled">
+             <bool>false</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>230</width>
+              <height>0</height>
+             </size>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_vista">
+            <property name="text">
+             <string>Visualizar:</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="combo_vista_tl">
+            <property name="minimumSize">
+             <size>
+              <width>260</width>
+              <height>0</height>
+            </size>
+            </property>
+            <item>
+             <property name="text">
+              <string>% Cambio Resistividad (% Δρ vs T0)</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>Resistividad de la Época (Ω·m)</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>Correlación Nivel Embalse vs Resistividad</string>
+             </property>
+            </item>
+           </widget>
+          </item>
+          <item>
+           <spacer name="espaciador_der">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>20</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QWidget" name="contenedor_grafico_tl" native="true"/>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QStatusBar" name="barra_estado"/>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

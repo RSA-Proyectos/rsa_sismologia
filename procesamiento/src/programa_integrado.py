@@ -9,10 +9,11 @@ plt.ioff()
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QAction, QMessageBox, QToolBar,
-    QLabel, QVBoxLayout, QWidget, QPushButton, QSizePolicy
+    QLabel, QVBoxLayout, QHBoxLayout, QWidget, QPushButton, QSizePolicy,
+    QDateEdit, QDialog, QDialogButtonBox
 )
 from PyQt5.QtGui import QIcon, QPainter, QPixmap, QFont
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QDate
 
 def extraer_hasta_directorio(ruta_completa, nombre_directorio):
     partes = Path(ruta_completa).parts
@@ -58,6 +59,7 @@ from subprogramas.configuracion_sistema import (
 )
 from subprogramas.calibrar_magnitud_md import Calibrar_magnitud_md
 from subprogramas.acel_rsa import Ingresar_evt
+from metodos_gestion import obtener_directorios
 from rsa_procesamiento import extraer_dia
 from rsa_utilidades import cargar_config_local_pc, verificar_permiso_respaldo_pc
 from ayuda_contextual import mostrar_dialogo_ayuda_contextual
@@ -158,6 +160,7 @@ class VentanaPrincipal(QMainWindow):
             self.menu_inicio.setEnabled(True)
             self.accion_inicializar_dia.setVisible(snapshot['accion_inicializar'])
             self.accion_salir.setVisible(True)
+            self._actualizar_visibilidad_cambio_fecha_admin()
             print("Estado previo restaurado exitosamente desde pila LIFO.")
         else:
             if self.datos_inicializados:
@@ -480,6 +483,13 @@ class VentanaPrincipal(QMainWindow):
         self.accion_reextraccion.triggered.connect(self.reextracion)
         self.menu_procesamiento.addAction(self.accion_reextraccion)
 
+        self.sep_cambio_fecha_admin = self.menu_procesamiento.addSeparator()
+        self.accion_cambiar_fecha_admin = QAction('Cambiar fecha (RSA)...', self)
+        self.accion_cambiar_fecha_admin.triggered.connect(self.cambiar_fecha_admin_dialogo)
+        self.accion_cambiar_fecha_admin.setVisible(False)
+        self.sep_cambio_fecha_admin.setVisible(False)
+        self.menu_procesamiento.addAction(self.accion_cambiar_fecha_admin)
+
         ##########################################################################################
         #  Menú cinco: Otros Informes
         ##########################################################################################
@@ -521,10 +531,41 @@ class VentanaPrincipal(QMainWindow):
         self.etiqueta_titulo.setStyleSheet("margin-left: 15px; line-height: 120%; font-weight: bold; color: #2c3e50;")
         self.barra_herramientas.addWidget(self.etiqueta_titulo)
 
-        # Espaciador flexible y botón permanente de Ayuda Contextual a la derecha del banner
+        # Espaciador flexible, selector discreto de fecha (solo RSA) y botón de Ayuda Contextual
         espaciador_barra = QWidget()
         espaciador_barra.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.barra_herramientas.addWidget(espaciador_barra)
+
+        self.widget_cambio_fecha_admin = QWidget()
+        layout_fecha_admin = QHBoxLayout(self.widget_cambio_fecha_admin)
+        layout_fecha_admin.setContentsMargins(0, 0, 10, 0)
+        layout_fecha_admin.setSpacing(4)
+
+        lbl_f_admin = QLabel('Fecha:')
+        lbl_f_admin.setFont(QFont('Arial', 9, QFont.Bold))
+        lbl_f_admin.setStyleSheet('color: #1e3a8a;')
+        layout_fecha_admin.addWidget(lbl_f_admin)
+
+        self.date_edit_admin = QDateEdit(QDate.currentDate())
+        self.date_edit_admin.setCalendarPopup(True)
+        self.date_edit_admin.setDisplayFormat('yyyy-MM-dd')
+        self.date_edit_admin.setFixedWidth(108)
+        self.date_edit_admin.setToolTip('Solo administrador RSA: seleccione otra fecha de trabajo sin salir al menú Inicio.')
+        layout_fecha_admin.addWidget(self.date_edit_admin)
+
+        self.btn_aplicar_fecha_admin = QPushButton('Cambiar')
+        self.btn_aplicar_fecha_admin.setFont(QFont('Arial', 8, QFont.Bold))
+        self.btn_aplicar_fecha_admin.setToolTip('Aplica la fecha elegida para Marcar, Extraer, Procesamiento, Reextracción y Reporte diario.')
+        self.btn_aplicar_fecha_admin.setStyleSheet(
+            "QPushButton { background-color: #f0fdf4; color: #166534; border: 1px solid #86efac; "
+            "border-radius: 4px; padding: 4px 8px; } "
+            "QPushButton:hover { background-color: #dcfce7; }"
+        )
+        self.btn_aplicar_fecha_admin.clicked.connect(self._aplicar_fecha_desde_barra)
+        layout_fecha_admin.addWidget(self.btn_aplicar_fecha_admin)
+
+        self.accion_barra_cambio_fecha = self.barra_herramientas.addWidget(self.widget_cambio_fecha_admin)
+        self.accion_barra_cambio_fecha.setVisible(False)
 
         self.btn_ayuda_contextual = QPushButton('?  Ayuda de esta pantalla')
         self.btn_ayuda_contextual.setFont(QFont('Arial', 9, QFont.Bold))
@@ -946,6 +987,141 @@ class VentanaPrincipal(QMainWindow):
         self.accion_inicializar_dia.setVisible(False)
         self.accion_salir.setVisible(True)
         self._establecer_cierre_ventana_habilitado(True)
+        self._actualizar_visibilidad_cambio_fecha_admin()
+
+    def _actualizar_visibilidad_cambio_fecha_admin(self):
+        """
+        Muestra el selector discreto de fecha solo para el administrador RSA en Modo Diario,
+        tanto en Estado B como dentro de cualquier subprograma de Procesamiento / Reporte diario.
+        """
+        es_admin_rsa = str(self.responsable or '').strip().upper() == 'RSA'
+        en_modo_diario = (
+            bool(self.datos_inicializados)
+            and bool(self.periodo)
+            and (not getattr(self, 'es_bd_liviana', False))
+        )
+        en_subprograma_diario = isinstance(
+            self.widget_activo,
+            (Marcar_evento, Extraer_evento, Procesar_evento, Reporte_diario),
+        )
+        visible_barra = es_admin_rsa and en_modo_diario and (self.widget_activo is None or en_subprograma_diario)
+        visible_menu = es_admin_rsa and en_modo_diario and (self.widget_activo is None)
+
+        if hasattr(self, 'accion_barra_cambio_fecha'):
+            self.accion_barra_cambio_fecha.setVisible(visible_barra)
+        if hasattr(self, 'accion_cambiar_fecha_admin'):
+            self.accion_cambiar_fecha_admin.setVisible(visible_menu)
+        if hasattr(self, 'sep_cambio_fecha_admin'):
+            self.sep_cambio_fecha_admin.setVisible(visible_menu)
+        if visible_barra and hasattr(self, 'date_edit_admin'):
+            try:
+                stem = Path(self.archivo).stem.replace('_', '')
+                if len(stem) >= 8 and stem[:8].isdigit():
+                    qd = QDate(int(stem[0:4]), int(stem[4:6]), int(stem[6:8]))
+                    if qd.isValid():
+                        self.date_edit_admin.blockSignals(True)
+                        self.date_edit_admin.setDate(qd)
+                        self.date_edit_admin.blockSignals(False)
+            except Exception:
+                pass
+
+    def _aplicar_fecha_desde_barra(self):
+        if hasattr(self, 'date_edit_admin'):
+            self._aplicar_nueva_fecha_admin(self.date_edit_admin.date())
+
+    def cambiar_fecha_admin_dialogo(self):
+        """Diálogo compacto de cambio de fecha para el administrador RSA desde el menú Procesamiento."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle('Cambiar fecha de trabajo (RSA)')
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel('Seleccione la nueva fecha de procesamiento:', dlg))
+        de = QDateEdit(self.date_edit_admin.date() if hasattr(self, 'date_edit_admin') else QDate.currentDate(), dlg)
+        de.setCalendarPopup(True)
+        de.setDisplayFormat('yyyy-MM-dd')
+        lay.addWidget(de)
+        botones = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dlg)
+        botones.accepted.connect(dlg.accept)
+        botones.rejected.connect(dlg.reject)
+        lay.addWidget(botones)
+        if dlg.exec_() == QDialog.Accepted:
+            self._aplicar_nueva_fecha_admin(de.date())
+
+    def _aplicar_nueva_fecha_admin(self, qdate: QDate):
+        """
+        Cambia la fecha activa de toda la sesión (sin volver a Inicio) y, si hay un
+        subprograma de Procesamiento o Reporte diario abierto, lo recarga por completo
+        con todos los archivos, señales, catálogos y mapas de la nueva fecha.
+        """
+        if not qdate.isValid():
+            return
+        if str(self.responsable or '').strip().upper() != 'RSA':
+            return
+
+        nueva_base = qdate.toString('yyyyMMdd') + '000000'
+        nuevo_archivo = os.path.join(self.directorio_trabajo, nueva_base)
+        try:
+            dirs_nuevo = obtener_directorios(nuevo_archivo)
+            dir_base_nuevo = dirs_nuevo.get('Directorio_base', '')
+            if dir_base_nuevo and not os.path.isdir(dir_base_nuevo):
+                resp = QMessageBox.question(
+                    self,
+                    'Fecha sin carpeta en DIA/',
+                    f"No existe todavía el directorio para {qdate.toString('yyyy-MM-dd')}:\n"
+                    f"{dir_base_nuevo}\n\n"
+                    "¿Desea cambiar a esta fecha de todos modos?",
+                    QMessageBox.Yes | QMessageBox.No,
+                )
+                if resp != QMessageBox.Yes:
+                    self._actualizar_visibilidad_cambio_fecha_admin()
+                    return
+        except Exception:
+            pass
+
+        # Ajustar turno coherente con Inicio: días anteriores en 'Todo el día'
+        if qdate != QDate.currentDate():
+            self.periodo = 'Todo el día'
+
+        self.archivo = nuevo_archivo
+        # Mantener la pila LIFO sincronizada con la nueva fecha para que al volver no restaure el día anterior
+        for snap in self.pila_estados:
+            snap['archivo'] = self.archivo
+            snap['periodo'] = self.periodo
+
+        mapa_recarga = {
+            Marcar_evento: self.marcar_eventos,
+            Extraer_evento: self.extraer_eventos,
+            Procesar_evento: self.procesamiento,
+            Reporte_diario: self.reporte_diario,
+        }
+        clase_activa = type(self.widget_activo) if self.widget_activo is not None else None
+        lanzador = mapa_recarga.get(clase_activa)
+
+        if lanzador is not None:
+            # Guardar estado del día anterior si estábamos en Procesamiento (sin generar PDF temporal)
+            if isinstance(self.widget_activo, Procesar_evento):
+                try:
+                    self.widget_activo.sincronizar_archivos_dia_y_periodos()
+                except Exception as exc:
+                    print(f"Aviso al sincronizar día anterior antes de cambiar fecha: {exc}")
+
+            # Desconectar señal cerrado del widget saliente para evitar retorno a Estado B
+            if hasattr(self.widget_activo, 'cerrado'):
+                try:
+                    self.widget_activo.cerrado.disconnect()
+                except Exception:
+                    pass
+
+            self.limpiar_widget_actual()
+            # Desapilar el snapshot anterior para no acumular niveles duplicados en la pila LIFO
+            if self.pila_estados:
+                self.pila_estados.pop()
+            self.setCentralWidget(QWidget(self))
+            # Relanzar el mismo subprograma completamente inicializado en la nueva fecha
+            lanzador()
+            self._actualizar_visibilidad_cambio_fecha_admin()
+        else:
+            self.actualizar_titulo('PROCESAMIENTO INTEGRADO - RSA', True)
+            self._actualizar_visibilidad_cambio_fecha_admin()
 
     def deshabilitar_menus(self):
         """Deshabilita menús de trabajo (en Estado A inicial deja activos Inicio y Configuración; dentro de subprograma los deshabilita)"""
@@ -969,6 +1145,7 @@ class VentanaPrincipal(QMainWindow):
             self.accion_inicializar_dia.setVisible(True)
             self.accion_salir.setVisible(True)
             self._establecer_cierre_ventana_habilitado(True)
+        self._actualizar_visibilidad_cambio_fecha_admin()
 
     def _establecer_cierre_ventana_habilitado(self, habilitado: bool):
         """

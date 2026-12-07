@@ -511,6 +511,12 @@ class Procesar_evento(QWidget):
         self.ui.Lbl_directorio.setText(self.directorio_trabajo)
         self.ui.grupo_carga.setEnabled(False)
 
+        # Opción exclusiva del administrador RSA para omitir el cálculo del PDF temporal al salir
+        es_admin_rsa = str(self.responsable or "").strip().upper() == "RSA"
+        if hasattr(self.ui, "checkBox_omitir_pdf_temporal"):
+            self.ui.checkBox_omitir_pdf_temporal.setVisible(es_admin_rsa)
+            self.ui.checkBox_omitir_pdf_temporal.setChecked(es_admin_rsa)
+
         # Botones
         self.ui.Btn_eventos.clicked.connect(self.guardar_evento)
         self.ui.Btn_Salir.clicked.connect(self.Salir_)
@@ -1948,7 +1954,13 @@ class Procesar_evento(QWidget):
         self.sincronizar_archivos_dia_y_periodos()
         tree = ET.ElementTree(self.root)
 
-        if not self.ui.checkBox_detalles.isChecked():
+        es_admin_rsa = str(self.responsable or "").strip().upper() == "RSA"
+        omitir_pdf_admin = (
+            es_admin_rsa
+            and hasattr(self.ui, "checkBox_omitir_pdf_temporal")
+            and self.ui.checkBox_omitir_pdf_temporal.isChecked()
+        )
+        if omitir_pdf_admin or not self.ui.checkBox_detalles.isChecked():
             self.close()
             return
 
