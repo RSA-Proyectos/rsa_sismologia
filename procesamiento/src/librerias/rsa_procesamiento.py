@@ -1292,9 +1292,11 @@ def reconstruir_eventos_dia(
         fila_csv_oficial = mapa_csv.get(clave_ev)
         if fila_csv_oficial is None:
             resumen['sin_match_csv'] += 1
-            if solo_presentes_en_csv:
+            tipo_aux = str(fila_aux[2]).strip()
+            # Preservar siempre eventos CONTROL (p. ej. bombeos de CHA2/Caudales) aunque falten en el CSV diario
+            if solo_presentes_en_csv and tipo_aux.upper() != 'CONTROL':
                 continue
-            tipo_evento = str(fila_aux[2]).strip()
+            tipo_evento = tipo_aux
             nombre_ev_final = _normalizar_nombre_evento_4d(nombre_ev_aux) if normalizar_4_digitos else nombre_ev_aux
             tokens_csv = []
         else:

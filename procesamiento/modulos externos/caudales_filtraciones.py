@@ -241,10 +241,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
             self.selector_fecha_grafico.setDate(hoy)
             self.tiempo_centro_zoom = None
 
-        # Desplegar sismograma diario, zoom y serie histórica de caudales
+        # Sincronizar eventos CONTROL del periodo antes de desplegar gráficos para garantizar visibilidad inmediata
         self.cargar_componentes_fecha()
-        self.desplegar_grafico(silencioso=True)
         self.cargar_eventos_control(silencioso=True)
+        self.desplegar_grafico(silencioso=True)
         self.graficar_caudales(silencioso=True)
         self.cargar_guia_operacion()
 
@@ -256,7 +256,7 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         """
         eventos_dia = {}
 
-        # 1. Prioridad: registros maestros en self.caudales
+        # 1. Prioridad: registros maestros en self.caudales (clave normalizada AAAAMMDD_HHMMSS)
         for fila in self.caudales:
             if not fila or len(fila) == 0:
                 continue
@@ -271,28 +271,40 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
             if dt_ev.date() == fecha_grafico:
                 caudal = int(fila[1]) if len(fila) > 1 and str(fila[1]).isdigit() else 0
                 bandera = str(fila[2]).strip() if len(fila) > 2 else '1'
-                eventos_dia[nom_original] = {
+                eventos_dia[nom_14] = {
                     'nombre': nom_original,
                     'dt': dt_ev,
                     'caudal': caudal,
                     'bandera': bandera
                 }
 
-        # 2. Complementar con eventos CONTROL del catálogo diario self.eventos si existen
-        caudales_confirmados = {f[0] for f in self.caudales if len(f) > 2 and f[2] == "1"}
+        # 2. Complementar con eventos CONTROL de CHA2 del catálogo diario self.eventos si existen
+        claves_confirmadas = set()
+        for f in self.caudales:
+            if len(f) > 2 and str(f[2]).strip() == "1":
+                c_limp = str(f[0]).strip().replace(".sis", "")
+                claves_confirmadas.add('20' + c_limp if len(c_limp) == 13 else c_limp)
+
         for evento in self.eventos:
             if len(evento) > 2 and str(evento[2]).strip().upper() == "CONTROL":
+                es_cha2_aportante = any(
+                    len(tok) >= 6 and tok[:4].upper() == "CHA2" and tok[5] == "1"
+                    for tok in (str(c).strip() for c in evento[3:])
+                    if tok and tok != "-"
+                )
+                if not es_cha2_aportante:
+                    continue
                 nom_ev = str(evento[1]).strip()
-                if nom_ev not in eventos_dia:
-                    nom_limpio = nom_ev.replace(".sis", "")
-                    nom_14 = '20' + nom_limpio if len(nom_limpio) == 13 else nom_limpio
+                nom_limpio = nom_ev.replace(".sis", "")
+                nom_14 = '20' + nom_limpio if len(nom_limpio) == 13 else nom_limpio
+                if nom_14 not in eventos_dia:
                     try:
                         dt_ev = datetime.strptime(nom_14, "%Y%m%d_%H%M%S")
                     except Exception:
                         continue
                     if dt_ev.date() == fecha_grafico:
-                        bandera = '1' if nom_ev in caudales_confirmados else '0'
-                        eventos_dia[nom_ev] = {
+                        bandera = '1' if nom_14 in claves_confirmadas else '0'
+                        eventos_dia[nom_14] = {
                             'nombre': nom_ev,
                             'dt': dt_ev,
                             'caudal': 0,
@@ -838,15 +850,38 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         self.canvas_zoom.draw_idle()
 
     def seleccionar_directorio_trabajo(self):
-        """Permite al usuario seleccionar el directorio base de trabajo."""
+        """Permite al usuario seleccionar el directorio base de trabajo y recarga caudales.csv desde cero."""
         folderpath = QFileDialog.getExistingDirectory(self, 'Selecciona el directorio de trabajo')
-        if folderpath:
-            if not folderpath.endswith('/'):
-                folderpath += '/'
-            self.directorio_trabajo = folderpath
-            self.Lbl_directorio.setText(f"Directorio: {self.directorio_trabajo}")
-            self.al_cambiar_fecha_sismograma()
-            self.al_cambiar_periodo()
+        if not folderpath:
+            return
+
+        if not folderpath.endswith('/'):
+            folderpath += '/'
+        self.directorio_trabajo = folderpath
+        self.Lbl_directorio.setText(f"Directorio: {self.directorio_trabajo}")
+
+        # Limpiar selección previa y marcas temporales antes de recargar el nuevo directorio
+        self.evento_caudal_seleccionado = None
+        self.marcas_usuario.clear()
+        self.tiempo_centro_zoom = None
+
+        # Recargar desde cero caudales.csv del directorio elegido, ordenar y sanear duplicados
+        archivo_caudales = os.path.join(self.directorio_trabajo, "caudales.csv")
+        if os.path.isfile(archivo_caudales):
+            try:
+                self.caudales = lectura_archivo(archivo_caudales) or []
+                self.ordenar_caudales()
+                self.sanear_caudales_duplicados()
+            except Exception as e:
+                print(f"[ERROR] Error al recargar caudales.csv en {self.directorio_trabajo}: {e}")
+                self.caudales = []
+        else:
+            self.caudales = []
+
+        # Sincronizar primero eventos CONTROL del periodo y luego refrescar sismograma, zoom y guía
+        self.al_cambiar_periodo()
+        self.al_cambiar_fecha_sismograma()
+        self.cargar_guia_operacion()
 
     def cargar_componentes_fecha(self):
         """Carga el registro MiniSEED del día seleccionado con contención de errores si no existe."""
@@ -1078,8 +1113,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         for marca in self.marcas_usuario:
             self.ax_zoom.axvline(marca, color='red', linestyle='--', linewidth=1.8)
 
-        # Dibujar marcas de eventos en el zoom
+        # Dibujar marcas de eventos en el zoom (cubriendo ambos días si la ventana cruza medianoche)
         eventos_dia_zoom = self.obtener_eventos_grafico_dia(dt_min.date())
+        if dt_max.date() != dt_min.date():
+            eventos_dia_zoom = eventos_dia_zoom + self.obtener_eventos_grafico_dia(dt_max.date())
         for ev in eventos_dia_zoom:
             try:
                 t_ev = mdates.date2num(ev['dt'])
@@ -1201,12 +1238,15 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
             dt_exist, fila_exist = evento_existente_cercano
             nom_exist = str(fila_exist[0]).strip()
             caudal_exist = fila_exist[1] if len(fila_exist) > 1 else '0'
+            bandera_exist = str(fila_exist[2]).strip() if len(fila_exist) > 2 else '1'
+            estado_exist = "Confirmada (bandera=1)" if bandera_exist == "1" else "Ignorada / Base (bandera=0)"
             dif_seg = int(distancia_minima_seg)
             minutos = round(dif_seg / 60.0, 1)
 
             msg = (
                 f"Ya existe una marca registrada para este pulso de descarga:\n\n"
                 f"• Evento existente: {nom_exist}\n"
+                f"• Estado: {estado_exist}\n"
                 f"• Caudal actual: {caudal_exist} cm³/s\n"
                 f"• Diferencia de tiempo: {dif_seg} s ({minutos} min)\n\n"
                 f"¿Deseas REEMPLAZAR la marca existente con la nueva posición seleccionada?\n\n"
@@ -1224,9 +1264,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                 nom = str(fila[0]).strip()
                 if nom_reemplazar and (nom == nom_reemplazar or nom.replace('.sis', '') == nom_reemplazar.replace('.sis', '')):
                     continue  # No comparar contra sí mismo al reemplazar
-                nom_norm = '20' + nom if len(nom) == 17 else nom
+                nom_limp = nom.replace(".sis", "")
+                nom_norm = '20' + nom_limp if len(nom_limp) == 13 else nom_limp
                 try:
-                    dt_prev = datetime.strptime(nom_norm.replace(".sis", ""), "%Y%m%d_%H%M%S")
+                    dt_prev = datetime.strptime(nom_norm, "%Y%m%d_%H%M%S")
                     if dt_prev < dt_nuevo:
                         eventos_confirmados_previos.append((dt_prev, fila))
                 except Exception:
@@ -1321,6 +1362,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
     def graficar_caudales(self, silencioso=False):
         """Grafica la evolución temporal de caudales confirmados (bandera=1) en el contenedor superior de caudales."""
         if not self.caudales:
+            self.ax_caudales.clear()
+            self.ax_caudales.yaxis.set_visible(False)
+            self.ax_caudales.grid(True, linestyle='--', alpha=0.3)
+            self.canvas_caudales.draw_idle()
             if not silencioso:
                 QMessageBox.warning(self, "Sin datos", "No hay datos de caudales cargados en caudales.csv.")
             return
@@ -1337,7 +1382,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                 if len(fila) < 3 or str(fila[2]).strip() != "1":
                     continue
 
-                fecha_evento = datetime.strptime(fila[0].replace(".sis", ""), "%Y%m%d_%H%M%S")
+                nom_limpio = str(fila[0]).strip().replace(".sis", "")
+                if len(nom_limpio) == 13:
+                    nom_limpio = "20" + nom_limpio
+                fecha_evento = datetime.strptime(nom_limpio, "%Y%m%d_%H%M%S")
 
                 if not (fecha_inicio <= fecha_evento.date() <= fecha_fin):
                     continue
@@ -1393,11 +1441,16 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
             print(f"[ERROR] Error al exportar caudales_periodo.csv: {e}")
 
     def cargar_eventos_control(self, silencioso=False):
-        """Busca eventos CONTROL en los catálogos diarios del periodo y los incorpora a caudales.csv."""
+        """
+        Recorre los catálogos diarios AAAAMMDD000000.csv del periodo en el directorio de trabajo
+        activo e incorpora a caudales.csv únicamente los eventos CONTROL nuevos con CHA2 aportante,
+        respetando todos los registros históricos (bandera 1 y bandera 0) y el orden cronológico.
+        """
         archivo_csv = os.path.join(self.directorio_trabajo, "caudales.csv")
         if os.path.isfile(archivo_csv):
             try:
-                self.caudales = lectura_archivo(archivo_csv)
+                self.caudales = lectura_archivo(archivo_csv) or []
+                self.ordenar_caudales()
             except Exception as e:
                 if not silencioso:
                     QMessageBox.warning(self, "Error", f"No se pudo cargar caudales.csv: {str(e)}")
@@ -1405,11 +1458,20 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         else:
             self.caudales = []
 
-        caudales_set = {fila[0] for fila in self.caudales if fila}
+        # Conjunto de identificadores normalizados (AAAAMMDD_HHMMSS) ya presentes en caudales.csv
+        # (incluye tanto bandera = 1 confirmados como bandera = 0 ignorados / inicio de secuencia)
+        claves_existentes = set()
+        for fila in self.caudales:
+            if not fila or not str(fila[0]).strip():
+                continue
+            clave_norm = str(fila[0]).strip().replace(".sis", "")
+            if len(clave_norm) == 13 and clave_norm[6] == "_":
+                clave_norm = "20" + clave_norm
+            claves_existentes.add(clave_norm)
 
         fecha_ini = self.selector_fecha_inicio.date().toPyDate()
         fecha_fin = self.selector_fecha_fin.date().toPyDate()
-        eventos_control = set()
+        eventos_control_por_clave = {}
         fecha_actual = fecha_ini
 
         while fecha_actual <= fecha_fin:
@@ -1420,35 +1482,57 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                 if not os.path.isfile(archivo_csv_eventos):
                     archivo_csv_eventos = os.path.join(self.directorio_trabajo, directorios_dia.get('archivo_csv', ''))
                 if os.path.isfile(archivo_csv_eventos):
-                    lista_eventos = lectura_archivo(archivo_csv_eventos)
+                    lista_eventos = lectura_archivo(archivo_csv_eventos) or []
                     for fila in lista_eventos:
-                        if len(fila) > 2 and str(fila[2]).strip().upper() == "CONTROL":
-                            eventos_control.add(str(fila[1]).strip())
+                        if len(fila) <= 2 or str(fila[2]).strip().upper() != "CONTROL":
+                            continue
+                        # Verificar que CHA2 figure como estación aportante en fila[3:] (token EEEECBFFIISS con B='1')
+                        es_cha2_aportante = any(
+                            len(tok) >= 6 and tok[:4].upper() == "CHA2" and tok[5] == "1"
+                            for tok in (str(c).strip() for c in fila[3:])
+                            if tok and tok != "-"
+                        )
+                        if not es_cha2_aportante:
+                            continue
+
+                        nombre_ev = str(fila[1]).strip()
+                        if not nombre_ev:
+                            continue
+                        clave_ev = nombre_ev.replace(".sis", "")
+                        if len(clave_ev) == 13 and clave_ev[6] == "_":
+                            clave_ev = "20" + clave_ev
+                        if clave_ev in claves_existentes or clave_ev in eventos_control_por_clave:
+                            continue
+                        try:
+                            dt_ev = datetime.strptime(clave_ev, "%Y%m%d_%H%M%S")
+                        except Exception:
+                            continue
+                        eventos_control_por_clave[clave_ev] = (dt_ev, nombre_ev)
             except Exception as e:
                 print(f"No se pudo procesar el día {fecha_actual}: {e}")
             fecha_actual += timedelta(days=1)
 
-        eventos_control_ordenados = sorted(eventos_control)
+        # Procesar únicamente los eventos CONTROL nuevos en estricto orden cronológico
+        eventos_control_ordenados = sorted(
+            eventos_control_por_clave.items(),
+            key=lambda item: item[1][0]
+        )
         eventos_control_nuevos = []
 
-        for evento in eventos_control_ordenados:
-            if evento in caudales_set:
+        for clave_ev, (dt_ev, nombre_ev) in eventos_control_ordenados:
+            if clave_ev in claves_existentes:
                 continue
 
-            try:
-                nom = '20' + str(evento) if len(str(evento)) == 17 else str(evento)
-                dt_ev = datetime.strptime(nom.replace(".sis", ""), "%Y%m%d_%H%M%S")
-            except Exception:
-                dt_ev = None
-
             caudal_ev = 0
-            if dt_ev and self.caudales:
+            if self.caudales:
                 dt_anterior = None
                 for fila in self.caudales:
                     if len(fila) >= 3 and str(fila[2]).strip() == "1":
-                        n = '20' + str(fila[0]) if len(str(fila[0])) == 17 else str(fila[0])
+                        n_limpio = str(fila[0]).strip().replace(".sis", "")
+                        if len(n_limpio) == 13 and n_limpio[6] == "_":
+                            n_limpio = "20" + n_limpio
                         try:
-                            d = datetime.strptime(n.replace(".sis", ""), "%Y%m%d_%H%M%S")
+                            d = datetime.strptime(n_limpio, "%Y%m%d_%H%M%S")
                             if d < dt_ev and (dt_anterior is None or d > dt_anterior):
                                 dt_anterior = d
                         except Exception:
@@ -1458,10 +1542,10 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                     if seg > 0:
                         caudal_ev = int(1.214 * 3500000 / seg)
 
-            nueva_fila = [evento, str(caudal_ev), "1"]
+            nueva_fila = [nombre_ev, str(caudal_ev), "1"]
             eventos_control_nuevos.append(nueva_fila)
             self.caudales.append(nueva_fila)
-            caudales_set.add(evento)
+            claves_existentes.add(clave_ev)
 
         if eventos_control_nuevos:
             try:
@@ -1474,6 +1558,8 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                         f"Se agregaron {len(eventos_control_nuevos)} nuevos eventos CONTROL a caudales.csv."
                     )
                 self.graficar_caudales(silencioso=True)
+                if self.stream:
+                    self.desplegar_grafico(silencioso=True, mantener_vista=True)
             except Exception as e:
                 if not silencioso:
                     QMessageBox.critical(self, "Error", f"No se pudo guardar caudales.csv: {str(e)}")
@@ -1482,10 +1568,11 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                 QMessageBox.information(self, "Sin cambios", "No se encontraron nuevos eventos CONTROL en el periodo.")
 
     def closeEvent(self, event):
-        """Asegura el guardado final de caudales.csv al cerrar la aplicación."""
+        """Asegura el guardado final ordenado de caudales.csv al cerrar la aplicación."""
         try:
             ruta_caudales = os.path.join(self.directorio_trabajo, "caudales.csv")
             if self.caudales:
+                self.ordenar_caudales()
                 escritura_archivo(ruta_caudales, self.caudales)
                 print("[INFO] caudales.csv guardado correctamente al cerrar.")
         except Exception as e:
@@ -1527,7 +1614,7 @@ def calcular_paso_optimo(rango, divisiones_deseadas=7):
 
 
 def calcular_ticks_eje_y(y0, y1, divisiones_deseadas=7):
-    """Calcula los ticks y cotas principales entre y0 e y1."""
+    """Calcula los ticks y cotas principales entre y0 e y1 evitando solapamientos en los extremos."""
     rango = y1 - y0
     if rango <= 0:
         return [y0, y0 + 10.0], 10.0
@@ -1542,26 +1629,38 @@ def calcular_ticks_eje_y(y0, y1, divisiones_deseadas=7):
         while t <= y1 + 1e-5:
             ticks.append(round(t, 4))
             t += paso
-        if not ticks or ticks[0] > y0:
+        if not ticks or (ticks[0] - y0) >= 0.35 * paso:
             ticks.insert(0, round(y0, 4))
-        if ticks[-1] < y1:
+        if (y1 - ticks[-1]) >= 0.35 * paso:
             ticks.append(round(y1, 4))
     return ticks, paso
 
 
-def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, puntos):
+RUTA_NIVELES_EMBALSE_DEFECTO = r"I:\Mi unidad\Convenio ELECAUSTRO\niveles\niveles csv\Labrado\niveles.csv"
+
+
+def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, puntos,
+                          puntos_nivel=None, nivel_min=None, nivel_max=None):
     """
-    Genera un archivo DXF con la maquetación exacta para Caudal Total (cm³/s):
-    - Marco rectangular superior con cuadrícula horizontal en cotas principales.
-    - Líneas continuas verticales y compartimentos para los meses correspondientes.
-    - Franja inferior sombreada en gris con nombres de mes centrados en blanco.
-    - Eje vertical rotado a 90° con la etiqueta 'CAUDAL TOTAL (cm³/s)'.
-    - Curva continua de caudales como LWPOLYLINE en capa CAUDAL.
+    Genera un archivo DXF (AutoCAD R12 / AC1009, compatible con AutoCAD/DWG y Vectorworks)
+    con paneles apilados verticalmente sobre el mismo eje temporal:
+    - Panel superior (si se incluye nivel del embalse): NIVEL DEL EMBALSE (m) en rojo
+      (capa NIVEL_EMBALSE, color 1), malla diaria discontinua, malla horizontal, líneas de mes
+      y barra inferior de meses.
+    - Panel inferior: CAUDAL TOTAL (cm3/s) en negro (capa CAUDAL, color 7), malla horizontal,
+      líneas de mes y barra inferior de meses.
     """
     NOMBRES_MESES = [
         "", "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
         "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"
     ]
+
+    incluir_nivel = (
+        bool(puntos_nivel)
+        and nivel_min is not None
+        and nivel_max is not None
+        and float(nivel_max) > float(nivel_min)
+    )
 
     duracion_segundos = max((fecha_final - fecha_inicio).total_seconds(), 3600.0)
     x0 = 0.0
@@ -1576,7 +1675,12 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
     y_barra_fondo = y0 - alto_barra_meses
 
     margen_x = max(rango_x * 0.05, 0.5)
-    margen_y = max(rango_y * 0.08, 0.5)
+
+    # Geometría del panel superior (Nivel del Embalse) alineado exactamente sobre el panel de Caudal
+    espacio_paneles = rango_y * 0.22
+    y_barra_niv_fondo = y1 + espacio_paneles
+    y_niv_0 = y_barra_niv_fondo + alto_barra_meses
+    y_niv_1 = y_niv_0 + rango_y
 
     contenido = []
 
@@ -1584,9 +1688,11 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
         contenido.append(str(codigo))
         contenido.append(str(valor))
 
-    def agregar_linea(xa, ya, xb, yb, capa="MARCO", color=7):
+    def agregar_linea(xa, ya, xb, yb, capa="MARCO", color=7, tipo_linea=None):
         agregar(0, "LINE")
         agregar(8, capa)
+        if tipo_linea:
+            agregar(6, tipo_linea)
         agregar(62, color)
         agregar(10, f"{xa:.4f}")
         agregar(20, f"{ya:.4f}")
@@ -1614,6 +1720,55 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
             agregar(31, "0.0")
             agregar(73, alineacion_v)
 
+    def agregar_barra_meses(y_fondo_b, y_tope_b, y_tope_panel):
+        """Dibuja marco de barra de meses, líneas verticales de cambio de mes y rótulos centrados."""
+        agregar_linea(x0, y_fondo_b, x1, y_fondo_b, "MARCO", 7)
+        agregar_linea(x0, y_fondo_b, x0, y_tope_b, "MARCO", 7)
+        agregar_linea(x1, y_fondo_b, x1, y_tope_b, "MARCO", 7)
+
+        cur_d = datetime(fecha_inicio.year, fecha_inicio.month, fecha_inicio.day)
+        while cur_d <= fecha_final:
+            pos_x = (cur_d - fecha_inicio).total_seconds() / 86400.0
+            if x0 < pos_x < x1 and cur_d.day == 1:
+                agregar_linea(pos_x, y_fondo_b, pos_x, y_tope_panel, "MALLA_MESES", 7)
+            cur_d += timedelta(days=1)
+
+        cursor_m = datetime(fecha_inicio.year, fecha_inicio.month, 1)
+        alto_txt_m = alto_barra_meses * 0.40
+        while cursor_m <= fecha_final:
+            ini_seg = max(fecha_inicio, cursor_m)
+            siguiente_m = datetime(cursor_m.year + 1, 1, 1) if cursor_m.month == 12 else datetime(cursor_m.year, cursor_m.month + 1, 1)
+            fin_seg = min(fecha_final, siguiente_m)
+            if fin_seg > ini_seg:
+                xa = (ini_seg - fecha_inicio).total_seconds() / 86400.0
+                xb = (fin_seg - fecha_inicio).total_seconds() / 86400.0
+                agregar(0, "SOLID")
+                agregar(8, "FONDO_MESES")
+                agregar(62, 8)
+                agregar(10, f"{xa:.4f}")
+                agregar(20, f"{y_fondo_b:.4f}")
+                agregar(30, "0.0")
+                agregar(11, f"{xb:.4f}")
+                agregar(21, f"{y_fondo_b:.4f}")
+                agregar(31, "0.0")
+                agregar(12, f"{xa:.4f}")
+                agregar(22, f"{y_tope_b:.4f}")
+                agregar(32, "0.0")
+                agregar(13, f"{xb:.4f}")
+                agregar(23, f"{y_tope_b:.4f}")
+                agregar(33, "0.0")
+                agregar_texto(
+                    (xa + xb) / 2.0,
+                    (y_fondo_b + y_tope_b) / 2.0,
+                    NOMBRES_MESES[cursor_m.month],
+                    alto=alto_txt_m,
+                    alineacion_h=1,
+                    alineacion_v=2,
+                    capa="TEXTOS_MESES",
+                    color=7
+                )
+            cursor_m = siguiente_m
+
     # 1. Encabezado DXF (AutoCAD R12 / AC1009: estándar universal para ODA y Vectorworks)
     agregar(0, "SECTION")
     agregar(2, "HEADER")
@@ -1627,10 +1782,10 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
     agregar(0, "SECTION")
     agregar(2, "TABLES")
 
-    # Tabla de tipos de línea
+    # Tabla de tipos de línea (CONTINUOUS + DASHED para malla diaria del panel de nivel)
     agregar(0, "TABLE")
     agregar(2, "LTYPE")
-    agregar(70, 1)
+    agregar(70, 2)
     agregar(0, "LTYPE")
     agregar(2, "CONTINUOUS")
     agregar(70, 0)
@@ -1638,28 +1793,39 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
     agregar(72, 65)
     agregar(73, 0)
     agregar(40, "0.0")
+    agregar(0, "LTYPE")
+    agregar(2, "DASHED")
+    agregar(70, 0)
+    agregar(3, "Dashed __ __ __")
+    agregar(72, 65)
+    agregar(73, 2)
+    agregar(40, "0.75")
+    agregar(49, "0.5")
+    agregar(49, "-0.25")
     agregar(0, "ENDTAB")
 
     # Tabla de capas
     capas = [
-        ("0", 7),
-        ("MARCO", 7),
-        ("MALLA_HORIZONTAL", 8),
-        ("MALLA_MESES", 7),
-        ("FONDO_MESES", 8),
-        ("CAUDAL", 7),
-        ("TEXTOS", 7),
-        ("TEXTOS_MESES", 7)
+        ("0", 7, "CONTINUOUS"),
+        ("MARCO", 7, "CONTINUOUS"),
+        ("MALLA_HORIZONTAL", 8, "CONTINUOUS"),
+        ("MALLA_DIAS", 8, "DASHED"),
+        ("MALLA_MESES", 7, "CONTINUOUS"),
+        ("FONDO_MESES", 8, "CONTINUOUS"),
+        ("CAUDAL", 7, "CONTINUOUS"),
+        ("NIVEL_EMBALSE", 1, "CONTINUOUS"),
+        ("TEXTOS", 7, "CONTINUOUS"),
+        ("TEXTOS_MESES", 7, "CONTINUOUS")
     ]
     agregar(0, "TABLE")
     agregar(2, "LAYER")
     agregar(70, len(capas))
-    for nom, col in capas:
+    for nom, col, lt in capas:
         agregar(0, "LAYER")
         agregar(2, nom)
         agregar(70, 0)
         agregar(62, col)
-        agregar(6, "CONTINUOUS")
+        agregar(6, lt)
     agregar(0, "ENDTAB")
 
     # Tabla de estilos de texto
@@ -1688,28 +1854,24 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
     agregar(0, "SECTION")
     agregar(2, "ENTITIES")
 
-    # Marco rectangular del gráfico
+    alto_texto_y = max(rango_y * 0.025, 0.18)
+    alto_rotulo_y = max(rango_y * 0.032, 0.25)
+
+    # =====================================================================
+    # PANEL INFERIOR: CAUDAL TOTAL (cm3/s)
+    # =====================================================================
     agregar_linea(x0, y0, x1, y0, "MARCO", 7)
     agregar_linea(x1, y0, x1, y1, "MARCO", 7)
     agregar_linea(x1, y1, x0, y1, "MARCO", 7)
     agregar_linea(x0, y1, x0, y0, "MARCO", 7)
 
-    # Marco de la barra de meses inferior
-    agregar_linea(x0, y_barra_fondo, x1, y_barra_fondo, "MARCO", 7)
-    agregar_linea(x0, y_barra_fondo, x0, y0, "MARCO", 7)
-    agregar_linea(x1, y_barra_fondo, x1, y0, "MARCO", 7)
-
-    # Ticks horizontales y cotas (Eje Y)
-    ticks_y, paso_y = calcular_ticks_eje_y(y0, y1, 7)
-    alto_texto_y = max(rango_y * 0.025, 0.18)
+    ticks_y, paso_y = calcular_ticks_eje_y(y0, y1, 9)
     for t_y in ticks_y:
         agregar_linea(x0, t_y, x1, t_y, "MALLA_HORIZONTAL", 8)
         agregar_linea(x0 - margen_x * 0.015, t_y, x0, t_y, "MARCO", 7)
         etiqueta_y = f"{int(round(t_y))}" if paso_y >= 1 and abs(t_y - round(t_y)) < 1e-4 else f"{t_y:.1f}"
         agregar_texto(x0 - margen_x * 0.025, t_y, etiqueta_y, alto=alto_texto_y, alineacion_h=2, alineacion_v=2, capa="TEXTOS", color=7)
 
-    # Rótulo vertical del eje Y
-    alto_rotulo_y = max(rango_y * 0.032, 0.25)
     agregar_texto(
         x0 - margen_x * 0.08,
         (y0 + y1) / 2.0,
@@ -1722,65 +1884,15 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
         color=7
     )
 
-    # Líneas verticales continuas en los cambios de mes
-    cur_dia = datetime(fecha_inicio.year, fecha_inicio.month, fecha_inicio.day)
-    while cur_dia <= fecha_final:
-        pos_x = (cur_dia - fecha_inicio).total_seconds() / 86400.0
-        if x0 < pos_x < x1 and cur_dia.day == 1:
-            agregar_linea(pos_x, y_barra_fondo, pos_x, y1, "MALLA_MESES", 7)
-        cur_dia += timedelta(days=1)
+    agregar_barra_meses(y_barra_fondo, y0, y1)
 
-    # Compartimentos y nombres de mes en la barra inferior
-    cursor_mes = datetime(fecha_inicio.year, fecha_inicio.month, 1)
-    alto_texto_mes = alto_barra_meses * 0.40
-    while cursor_mes <= fecha_final:
-        ini_seg = max(fecha_inicio, cursor_mes)
-        if cursor_mes.month == 12:
-            siguiente_mes = datetime(cursor_mes.year + 1, 1, 1)
-        else:
-            siguiente_mes = datetime(cursor_mes.year, cursor_mes.month + 1, 1)
-        fin_seg = min(fecha_final, siguiente_mes)
-
-        if fin_seg > ini_seg:
-            xa = (ini_seg - fecha_inicio).total_seconds() / 86400.0
-            xb = (fin_seg - fecha_inicio).total_seconds() / 86400.0
-
-            # Fondo gris de cada compartimento de mes
-            agregar(0, "SOLID")
-            agregar(8, "FONDO_MESES")
-            agregar(62, 8)
-            agregar(10, f"{xa:.4f}")
-            agregar(20, f"{y_barra_fondo:.4f}")
-            agregar(30, "0.0")
-            agregar(11, f"{xb:.4f}")
-            agregar(21, f"{y_barra_fondo:.4f}")
-            agregar(31, "0.0")
-            agregar(12, f"{xa:.4f}")
-            agregar(22, f"{y0:.4f}")
-            agregar(32, "0.0")
-            agregar(13, f"{xb:.4f}")
-            agregar(23, f"{y0:.4f}")
-            agregar(33, "0.0")
-
-            # Nombre del mes centrado en mayúsculas
-            nom_mes = NOMBRES_MESES[cursor_mes.month]
-            x_centro = (xa + xb) / 2.0
-            y_centro = (y_barra_fondo + y0) / 2.0
-            agregar_texto(x_centro, y_centro, nom_mes, alto=alto_texto_mes, alineacion_h=1, alineacion_v=2, capa="TEXTOS_MESES", color=7)
-
-        cursor_mes = siguiente_mes
-
-    # Polilínea universal R12 de caudales
-    puntos_caudal = []
-    for dt, val in puntos:
-        t_dias = (dt - fecha_inicio).total_seconds() / 86400.0
-        puntos_caudal.append((t_dias, float(val)))
-
+    # Polilínea universal R12 de caudales (capa CAUDAL, color 7 negro)
+    puntos_caudal = [((dt - fecha_inicio).total_seconds() / 86400.0, float(val)) for dt, val in puntos]
     if puntos_caudal:
         agregar(0, "POLYLINE")
         agregar(8, "CAUDAL")
         agregar(62, 7)
-        agregar(66, 1)  # Banderín obligatorio: vértices siguen
+        agregar(66, 1)
         agregar(10, "0.0")
         agregar(20, "0.0")
         agregar(30, "0.0")
@@ -1794,6 +1906,76 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
         agregar(0, "SEQEND")
         agregar(8, "CAUDAL")
 
+    # =====================================================================
+    # PANEL SUPERIOR: NIVEL DEL EMBALSE (m) — alineado sobre el mismo eje X
+    # =====================================================================
+    if incluir_nivel:
+        n0 = float(nivel_min)
+        n1 = float(nivel_max)
+        rango_n = n1 - n0
+
+        agregar_linea(x0, y_niv_0, x1, y_niv_0, "MARCO", 7)
+        agregar_linea(x1, y_niv_0, x1, y_niv_1, "MARCO", 7)
+        agregar_linea(x1, y_niv_1, x0, y_niv_1, "MARCO", 7)
+        agregar_linea(x0, y_niv_1, x0, y_niv_0, "MARCO", 7)
+
+        # Malla vertical diaria discontinua (1 línea por día)
+        cur_dia_n = datetime(fecha_inicio.year, fecha_inicio.month, fecha_inicio.day) + timedelta(days=1)
+        while cur_dia_n < fecha_final:
+            pos_x_d = (cur_dia_n - fecha_inicio).total_seconds() / 86400.0
+            if x0 < pos_x_d < x1 and cur_dia_n.day != 1:
+                agregar_linea(pos_x_d, y_niv_0, pos_x_d, y_niv_1, "MALLA_DIAS", 8, tipo_linea="DASHED")
+            cur_dia_n += timedelta(days=1)
+
+        # Malla horizontal y cotas del eje Y izquierdo (Nivel del Embalse)
+        ticks_n, paso_n = calcular_ticks_eje_y(n0, n1, 5)
+        for idx_t, t_n in enumerate(ticks_n):
+            y_dxf_n = y_niv_0 + ((t_n - n0) / rango_n) * rango_y
+            agregar_linea(x0, y_dxf_n, x1, y_dxf_n, "MALLA_HORIZONTAL", 8)
+            agregar_linea(x0 - margen_x * 0.015, y_dxf_n, x0, y_dxf_n, "MARCO", 7)
+            etiqueta_n = f"{int(round(t_n))}" if paso_n >= 1 and abs(t_n - round(t_n)) < 1e-4 else f"{t_n:.2f}".rstrip('0').rstrip('.')
+            agregar_texto(x0 - margen_x * 0.025, y_dxf_n, etiqueta_n, alto=alto_texto_y, alineacion_h=2, alineacion_v=2, capa="TEXTOS", color=7)
+            # Línea horizontal intermedia sin etiqueta (estilo gráfico de embalse)
+            if idx_t + 1 < len(ticks_n):
+                t_mid = (t_n + ticks_n[idx_t + 1]) / 2.0
+                if n0 < t_mid < n1:
+                    y_mid_dxf = y_niv_0 + ((t_mid - n0) / rango_n) * rango_y
+                    agregar_linea(x0, y_mid_dxf, x1, y_mid_dxf, "MALLA_HORIZONTAL", 8)
+
+        agregar_texto(
+            x0 - margen_x * 0.08,
+            (y_niv_0 + y_niv_1) / 2.0,
+            "NIVEL DEL EMBALSE (m)",
+            alto=alto_rotulo_y,
+            alineacion_h=1,
+            alineacion_v=2,
+            rotacion=90.0,
+            capa="TEXTOS",
+            color=7
+        )
+
+        agregar_barra_meses(y_barra_niv_fondo, y_niv_0, y_niv_1)
+
+        # Polilínea universal R12 de nivel del embalse (capa NIVEL_EMBALSE, color 1 rojo)
+        agregar(0, "POLYLINE")
+        agregar(8, "NIVEL_EMBALSE")
+        agregar(62, 1)
+        agregar(66, 1)
+        agregar(10, "0.0")
+        agregar(20, "0.0")
+        agregar(30, "0.0")
+        agregar(70, 0)
+        for dt_n, val_n in puntos_nivel:
+            px_n = (dt_n - fecha_inicio).total_seconds() / 86400.0
+            py_n = y_niv_0 + ((float(val_n) - n0) / rango_n) * rango_y
+            agregar(0, "VERTEX")
+            agregar(8, "NIVEL_EMBALSE")
+            agregar(10, f"{px_n:.4f}")
+            agregar(20, f"{py_n:.4f}")
+            agregar(30, "0.0")
+        agregar(0, "SEQEND")
+        agregar(8, "NIVEL_EMBALSE")
+
     agregar(0, "ENDSEC")
     agregar(0, "EOF")
 
@@ -1803,21 +1985,60 @@ def escribir_dxf_caudales(ruta_dxf, fecha_inicio, fecha_final, y_min, y_max, pun
 
 class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
     """
-    Ventana emergente interactiva para configurar límites de caudal y exportar a DXF.
+    Ventana emergente interactiva para configurar límites de caudal y nivel del embalse,
+    previsualizar y exportar el gráfico a DXF (compatible con AutoCAD/DWG y Vectorworks).
     """
     def __init__(self, padre, datos_caudales, fecha_ini_def, fecha_fin_def, dir_trabajo):
         super().__init__(padre)
         self.padre = padre
         self.datos_caudales = datos_caudales
         self.dir_trabajo = dir_trabajo
-        self.setWindowTitle("Exportar Gráfico de Caudales — DXF")
-        self.resize(520, 240)
+        self.datos_niveles = []
+        self.setWindowTitle("Exportar Gráfico Caudal vs. Nivel del Embalse — DXF")
+        self.resize(620, 320)
+        self.cargar_archivo_niveles(RUTA_NIVELES_EMBALSE_DEFECTO)
         self.inicializar_interfaz(fecha_ini_def, fecha_fin_def)
+
+    def cargar_archivo_niveles(self, ruta_csv):
+        """Lee el archivo consolidado niveles.csv (identificador;dd/mm/AAAA HH:MM:SS;nivel_m)."""
+        self.datos_niveles = []
+        if not ruta_csv or not os.path.isfile(ruta_csv):
+            return
+        try:
+            with open(ruta_csv, "r", encoding="utf-8", errors="ignore") as f:
+                for linea in f:
+                    linea = linea.strip()
+                    if not linea or linea.startswith("#"):
+                        continue
+                    partes = linea.split(";")
+                    if len(partes) < 3:
+                        continue
+                    fecha_txt = partes[1].strip()
+                    nivel_txt = partes[2].strip().replace(",", ".")
+                    dt_n = None
+                    for fmt in ("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M"):
+                        try:
+                            dt_n = datetime.strptime(fecha_txt, fmt)
+                            break
+                        except ValueError:
+                            continue
+                    if dt_n is None:
+                        continue
+                    try:
+                        val_n = float(nivel_txt)
+                    except ValueError:
+                        continue
+                    if not (math.isnan(val_n) or math.isinf(val_n)):
+                        self.datos_niveles.append((dt_n, val_n))
+            self.datos_niveles.sort(key=lambda x: x[0])
+        except Exception as e:
+            print(f"[WARN] No se pudo leer niveles.csv ({ruta_csv}): {e}")
+            self.datos_niveles = []
 
     def inicializar_interfaz(self, fecha_ini_def, fecha_fin_def):
         layout = QtWidgets.QVBoxLayout(self)
 
-        grupo_params = QtWidgets.QGroupBox("Parámetros del Marco y Período")
+        grupo_params = QtWidgets.QGroupBox("Parámetros del Marco, Período y Nivel del Embalse")
         layout_grid = QtWidgets.QGridLayout(grupo_params)
 
         layout_grid.addWidget(QtWidgets.QLabel("<b>Fecha Inicio:</b>"), 0, 0)
@@ -1850,6 +2071,36 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
         self.spin_caudal_max.setValue(max_sug)
         layout_grid.addWidget(self.spin_caudal_max, 1, 3)
 
+        # Controles de Nivel del Embalse (panel superior alineado)
+        self.chk_incluir_nivel = QtWidgets.QCheckBox("Incluir Panel Superior de Nivel del Embalse (m)")
+        self.chk_incluir_nivel.setChecked(True)
+        layout_grid.addWidget(self.chk_incluir_nivel, 2, 0, 1, 4)
+
+        layout_grid.addWidget(QtWidgets.QLabel("<b>Archivo niveles.csv:</b>"), 3, 0)
+        self.txt_ruta_niveles = QtWidgets.QLineEdit(RUTA_NIVELES_EMBALSE_DEFECTO, self)
+        layout_grid.addWidget(self.txt_ruta_niveles, 3, 1, 1, 2)
+        self.boton_buscar_niveles = QtWidgets.QPushButton("Examinar...", self)
+        self.boton_buscar_niveles.clicked.connect(self.seleccionar_archivo_niveles)
+        layout_grid.addWidget(self.boton_buscar_niveles, 3, 3)
+
+        n_min_sug, n_max_sug = self.calcular_sugerencia_nivel(fecha_ini_def, fecha_fin_def)
+
+        layout_grid.addWidget(QtWidgets.QLabel("<b>Nivel Mínimo [m]:</b>"), 4, 0)
+        self.spin_nivel_min = QtWidgets.QDoubleSpinBox(self)
+        self.spin_nivel_min.setRange(-100.0, 10000.0)
+        self.spin_nivel_min.setDecimals(2)
+        self.spin_nivel_min.setSingleStep(0.5)
+        self.spin_nivel_min.setValue(n_min_sug)
+        layout_grid.addWidget(self.spin_nivel_min, 4, 1)
+
+        layout_grid.addWidget(QtWidgets.QLabel("<b>Nivel Máximo [m]:</b>"), 4, 2)
+        self.spin_nivel_max = QtWidgets.QDoubleSpinBox(self)
+        self.spin_nivel_max.setRange(-100.0, 10000.0)
+        self.spin_nivel_max.setDecimals(2)
+        self.spin_nivel_max.setSingleStep(0.5)
+        self.spin_nivel_max.setValue(n_max_sug)
+        layout_grid.addWidget(self.spin_nivel_max, 4, 3)
+
         self.selector_fecha_ini.dateChanged.connect(self.al_cambiar_fechas_dialogo)
         self.selector_fecha_fin.dateChanged.connect(self.al_cambiar_fechas_dialogo)
 
@@ -1861,15 +2112,32 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
         self.boton_previsualizar.clicked.connect(self.previsualizar_grafico)
         layout_botones.addWidget(self.boton_previsualizar)
 
-        self.boton_generar_dxf = QtWidgets.QPushButton("📐 Generar Archivo DXF")
+        self.boton_generar_dxf = QtWidgets.QPushButton("📐 Generar DXF + SVG")
         self.boton_generar_dxf.clicked.connect(self.generar_archivo_dxf)
         layout_botones.addWidget(self.boton_generar_dxf)
+
+        self.boton_exportar_vectorial = QtWidgets.QPushButton("🖼️ Solo Vectorial (SVG/PDF)")
+        self.boton_exportar_vectorial.clicked.connect(self.exportar_grafico_vectorial)
+        layout_botones.addWidget(self.boton_exportar_vectorial)
 
         self.boton_cerrar = QtWidgets.QPushButton("Cerrar")
         self.boton_cerrar.clicked.connect(self.close)
         layout_botones.addWidget(self.boton_cerrar)
 
         layout.addLayout(layout_botones)
+
+    def seleccionar_archivo_niveles(self):
+        ruta_ini = self.txt_ruta_niveles.text().strip() or RUTA_NIVELES_EMBALSE_DEFECTO
+        ruta, _ = QFileDialog.getOpenFileName(
+            self,
+            "Seleccionar archivo niveles.csv del embalse",
+            os.path.dirname(ruta_ini) if os.path.isdir(os.path.dirname(ruta_ini)) else "",
+            "Archivos CSV (*.csv);;Todos los archivos (*.*)"
+        )
+        if ruta:
+            self.txt_ruta_niveles.setText(ruta)
+            self.cargar_archivo_niveles(ruta)
+            self.al_cambiar_fechas_dialogo()
 
     def al_cambiar_fechas_dialogo(self):
         f_ini = self.selector_fecha_ini.date().toPyDate()
@@ -1878,6 +2146,9 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
             min_sug, max_sug = self.calcular_sugerencia_caudal(f_ini, f_fin)
             self.spin_caudal_min.setValue(min_sug)
             self.spin_caudal_max.setValue(max_sug)
+            n_min_sug, n_max_sug = self.calcular_sugerencia_nivel(f_ini, f_fin)
+            self.spin_nivel_min.setValue(n_min_sug)
+            self.spin_nivel_max.setValue(n_max_sug)
 
     def calcular_sugerencia_caudal(self, f_ini, f_fin):
         valores = []
@@ -1885,7 +2156,10 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
             try:
                 if len(fila) < 3 or str(fila[2]).strip() != "1":
                     continue
-                dt = datetime.strptime(fila[0].replace(".sis", ""), "%Y%m%d_%H%M%S")
+                nom = str(fila[0]).strip().replace(".sis", "")
+                if len(nom) == 13 and nom[6] == "_":
+                    nom = "20" + nom
+                dt = datetime.strptime(nom, "%Y%m%d_%H%M%S")
                 if f_ini <= dt.date() <= f_fin:
                     val = float(fila[1])
                     if val > 0:
@@ -1902,18 +2176,30 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
             return sug_min, sug_max
         return 120.0, 190.0
 
+    def calcular_sugerencia_nivel(self, f_ini, f_fin):
+        valores = [val for dt, val in self.datos_niveles if f_ini <= dt.date() <= f_fin]
+        if valores:
+            v_min = min(valores)
+            v_max = max(valores)
+            sug_min = math.floor(v_min * 2.0) / 2.0 - 0.5
+            sug_max = math.ceil(v_max * 2.0) / 2.0 + 0.5
+            if sug_max <= sug_min:
+                sug_max = sug_min + 1.0
+            return round(sug_min, 2), round(sug_max, 2)
+        return 5.0, 15.0
+
     def obtener_datos_filtrados(self):
         f_ini_date = self.selector_fecha_ini.date().toPyDate()
         f_fin_date = self.selector_fecha_fin.date().toPyDate()
         if f_ini_date >= f_fin_date:
             QMessageBox.warning(self, "Rango de fechas inválido", "La fecha de inicio debe ser anterior a la fecha de fin.")
-            return None, None, None, None, []
+            return None, None, None, None, [], None, None, []
 
         c_min = self.spin_caudal_min.value()
         c_max = self.spin_caudal_max.value()
         if c_min >= c_max:
             QMessageBox.warning(self, "Rango de caudal inválido", "El caudal mínimo debe ser menor que el caudal máximo.")
-            return None, None, None, None, []
+            return None, None, None, None, [], None, None, []
 
         f_ini_dt = datetime.combine(f_ini_date, datetime.min.time())
         f_fin_dt = datetime.combine(f_fin_date, datetime.max.time())
@@ -1923,7 +2209,10 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
             try:
                 if len(fila) < 3 or str(fila[2]).strip() != "1":
                     continue
-                dt = datetime.strptime(fila[0].replace(".sis", ""), "%Y%m%d_%H%M%S")
+                nom = str(fila[0]).strip().replace(".sis", "")
+                if len(nom) == 13 and nom[6] == "_":
+                    nom = "20" + nom
+                dt = datetime.strptime(nom, "%Y%m%d_%H%M%S")
                 if f_ini_dt <= dt <= f_fin_dt:
                     val = float(fila[1])
                     if val > 0:
@@ -1933,122 +2222,257 @@ class DialogoExportarGraficoCaudales(QtWidgets.QDialog):
 
         if not puntos:
             QMessageBox.warning(self, "Sin datos", "No existen registros de caudal confirmados (bandera=1) en el período seleccionado.")
-            return None, None, None, None, []
+            return None, None, None, None, [], None, None, []
 
         puntos.sort(key=lambda x: x[0])
-        return f_ini_dt, f_fin_dt, c_min, c_max, puntos
 
-    def previsualizar_grafico(self):
-        f_ini, f_fin, c_min, c_max, puntos = self.obtener_datos_filtrados()
-        if not puntos:
-            return
+        puntos_nivel = []
+        n_min = None
+        n_max = None
+        if self.chk_incluir_nivel.isChecked():
+            ruta_niveles = self.txt_ruta_niveles.text().strip()
+            if not self.datos_niveles and ruta_niveles:
+                self.cargar_archivo_niveles(ruta_niveles)
+            n_min = self.spin_nivel_min.value()
+            n_max = self.spin_nivel_max.value()
+            if n_min >= n_max:
+                QMessageBox.warning(self, "Rango de nivel inválido", "El nivel mínimo del embalse debe ser menor que el nivel máximo.")
+                return None, None, None, None, [], None, None, []
+            puntos_nivel = [(dt, val) for dt, val in self.datos_niveles if f_ini_dt <= dt <= f_fin_dt]
+            if not puntos_nivel:
+                QMessageBox.warning(
+                    self,
+                    "Sin datos de nivel",
+                    f"No se encontraron registros de nivel del embalse en el período seleccionado.\n"
+                    f"Verifique el archivo:\n{ruta_niveles}"
+                )
 
+        return f_ini_dt, f_fin_dt, c_min, c_max, puntos, n_min, n_max, puntos_nivel
+
+    def construir_figura_vectorial(self, f_ini, f_fin, c_min, c_max, puntos, n_min=None, n_max=None, puntos_nivel=None):
+        """
+        Construye la figura Matplotlib lista para previsualización y exportación vectorial (SVG/PDF),
+        con texto editable, ejes Y perfectamente alineados, etiquetas uniformes y barras de meses sin recortes.
+        """
         fechas = [p[0] for p in puntos]
         valores = [p[1] for p in puntos]
+        mostrar_nivel = bool(puntos_nivel and n_min is not None and n_max is not None and n_max > n_min)
 
         NOMBRES_MESES = [
             "", "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
             "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"
         ]
 
-        ticks_y, paso_y = calcular_ticks_eje_y(c_min, c_max, 7)
-
-        # Configuración tipográfica estilo técnico Arial AutoCAD
+        # Tipografía Arial y texto vectorial editable en SVG/PDF
         plt.rcParams['font.sans-serif'] = ['Arial', 'Helvetica', 'DejaVu Sans']
         plt.rcParams['font.family'] = 'sans-serif'
+        plt.rcParams['svg.fonttype'] = 'none'
+        plt.rcParams['pdf.fonttype'] = 42
 
-        fig, (ax_grafico, ax_meses) = plt.subplots(
-            2, 1, figsize=(12, 4.8),
-            gridspec_kw={'height_ratios': [8.5, 1.2], 'hspace': 0.0}
-        )
+        duracion_total_seg = max((f_fin - f_ini).total_seconds(), 3600.0)
 
-        # Curva de caudales destacada (grosor equivalente a 0.50 mm de AutoCAD)
-        ax_grafico.plot(fechas, valores, color='black', lw=1.8, zorder=4)
-        ax_grafico.set_ylabel('CAUDAL TOTAL (cm³/s)', fontname='Arial', fontweight='bold', fontsize=11)
+        def formatear_ticks(ticks, paso):
+            todos_enteros = all(abs(t - round(t)) < 1e-4 for t in ticks)
+            if todos_enteros and paso >= 1.0:
+                return [f"{int(round(t))}" for t in ticks]
+            decimales = 1 if abs(paso * 10 - round(paso * 10)) < 1e-4 else 2
+            return [f"{t:.{decimales}f}" for t in ticks]
+
+        def dibujar_barra_meses(ax_panel, ax_m):
+            cur_d = datetime(f_ini.year, f_ini.month, f_ini.day)
+            while cur_d <= f_fin:
+                if cur_d > f_ini and cur_d.day == 1:
+                    ax_panel.axvline(cur_d, color='black', linestyle='-', linewidth=1.1, zorder=2)
+                    ax_m.axvline(cur_d, color='black', linestyle='-', linewidth=1.1, zorder=3)
+                cur_d += timedelta(days=1)
+
+            cursor_m = datetime(f_ini.year, f_ini.month, 1)
+            while cursor_m <= f_fin:
+                ini_seg = max(f_ini, cursor_m)
+                siguiente_m = datetime(cursor_m.year + 1, 1, 1) if cursor_m.month == 12 else datetime(cursor_m.year, cursor_m.month + 1, 1)
+                fin_seg = min(f_fin, siguiente_m)
+                if fin_seg > ini_seg:
+                    fraccion = (fin_seg - ini_seg).total_seconds() / duracion_total_seg
+                    dt_centro = ini_seg + (fin_seg - ini_seg) / 2
+                    ax_m.axvspan(ini_seg, fin_seg, facecolor='#666666', edgecolor='black', linewidth=1.2)
+                    etiqueta_mes = NOMBRES_MESES[cursor_m.month]
+                    if fraccion >= 0.035:
+                        if fraccion < 0.075:
+                            etiqueta_mes = etiqueta_mes[:3]
+                            tam_mes = 8.5
+                        elif fraccion < 0.12:
+                            tam_mes = 9.0
+                        else:
+                            tam_mes = 10.5
+                        ax_m.text(
+                            dt_centro, 0.5, etiqueta_mes, color='white', fontname='Arial',
+                            fontweight='bold', fontsize=tam_mes, ha='center', va='center'
+                        )
+                cursor_m = siguiente_m
+
+            ax_m.set_xlim(f_ini, f_fin)
+            ax_m.set_ylim(0, 1)
+            ax_m.tick_params(left=False, bottom=False, labelleft=False, labelbottom=False)
+            for spine in ax_m.spines.values():
+                spine.set_linewidth(1.3)
+                spine.set_color('black')
+
+        ticks_y, paso_y = calcular_ticks_eje_y(c_min, c_max, 9)
+
+        if mostrar_nivel:
+            fig, (ax_nivel, ax_meses_niv, ax_espacio, ax_grafico, ax_meses) = plt.subplots(
+                5, 1, figsize=(12, 8.2),
+                gridspec_kw={'height_ratios': [8.5, 1.1, 1.4, 8.5, 1.1], 'hspace': 0.0}
+            )
+            ax_espacio.axis('off')
+
+            # Panel superior: Nivel del Embalse (m) en rojo con malla diaria discontinua
+            fechas_n = [p[0] for p in puntos_nivel]
+            valores_n = [p[1] for p in puntos_nivel]
+            ticks_n, paso_n = calcular_ticks_eje_y(n_min, n_max, 5)
+            ax_nivel.plot(fechas_n, valores_n, color='red', lw=1.6, zorder=4)
+            ax_nivel.set_ylabel('NIVEL DEL EMBALSE (m)', fontname='Arial', fontweight='bold', fontsize=11, labelpad=10)
+            ax_nivel.set_ylim(n_min, n_max)
+            ax_nivel.set_yticks(ticks_n)
+            ax_nivel.set_yticklabels(formatear_ticks(ticks_n, paso_n), fontname='Arial', fontsize=10)
+            ax_nivel.grid(True, which='major', axis='y', color='black', linestyle='-', linewidth=0.6, zorder=1)
+            for idx_t in range(len(ticks_n) - 1):
+                t_mid = (ticks_n[idx_t] + ticks_n[idx_t + 1]) / 2.0
+                if n_min < t_mid < n_max:
+                    ax_nivel.axhline(t_mid, color='black', linestyle='-', linewidth=0.5, zorder=1)
+            cur_dia_n = datetime(f_ini.year, f_ini.month, f_ini.day) + timedelta(days=1)
+            while cur_dia_n < f_fin:
+                if cur_dia_n.day != 1:
+                    ax_nivel.axvline(cur_dia_n, color='#888888', linestyle='--', linewidth=0.5, zorder=1)
+                cur_dia_n += timedelta(days=1)
+
+            ax_nivel.set_xlim(f_ini, f_fin)
+            ax_nivel.tick_params(axis='x', which='both', bottom=False, labelbottom=False)
+            ax_nivel.tick_params(axis='y', which='both', direction='out', length=5, width=1.0, pad=4)
+            for spine in ax_nivel.spines.values():
+                spine.set_linewidth(1.3)
+                spine.set_color('black')
+            dibujar_barra_meses(ax_nivel, ax_meses_niv)
+        else:
+            ax_nivel = None
+            fig, (ax_grafico, ax_meses) = plt.subplots(
+                2, 1, figsize=(12, 4.8),
+                gridspec_kw={'height_ratios': [8.5, 1.2], 'hspace': 0.0}
+            )
+
+        # Panel inferior: Curva de caudales en negro
+        ax_grafico.plot(fechas, valores, color='black', lw=1.6, zorder=4)
+        ax_grafico.set_ylabel('CAUDAL TOTAL (cm³/s)', fontname='Arial', fontweight='bold', fontsize=11, labelpad=10)
         ax_grafico.set_ylim(c_min, c_max)
         ax_grafico.set_yticks(ticks_y)
-        ax_grafico.set_yticklabels(
-            [f"{int(round(t))}" if paso_y >= 1 and abs(t - round(t)) < 1e-4 else f"{t:.1f}" for t in ticks_y],
-            fontname='Arial', fontsize=10
-        )
-        # Malla horizontal fina (grosor equivalente a 0.15 mm de AutoCAD)
+        ax_grafico.set_yticklabels(formatear_ticks(ticks_y, paso_y), fontname='Arial', fontsize=10)
         ax_grafico.grid(True, which='major', axis='y', color='black', linestyle='-', linewidth=0.6, zorder=1)
-
         ax_grafico.set_xlim(f_ini, f_fin)
         ax_grafico.tick_params(axis='x', which='both', bottom=False, labelbottom=False)
-        ax_grafico.tick_params(axis='y', which='both', direction='out', length=5, width=1.0)
-
-        # Marco exterior con grosor medio (0.35 mm de AutoCAD)
+        ax_grafico.tick_params(axis='y', which='both', direction='out', length=5, width=1.0, pad=4)
         for spine in ax_grafico.spines.values():
             spine.set_linewidth(1.3)
             spine.set_color('black')
 
-        # Líneas verticales continuas en los cambios de mes (0.30 mm de AutoCAD)
-        cur_dia = datetime(f_ini.year, f_ini.month, f_ini.day)
-        while cur_dia <= f_fin:
-            if cur_dia > f_ini and cur_dia.day == 1:
-                ax_grafico.axvline(cur_dia, color='black', linestyle='-', linewidth=1.2, zorder=2)
-                ax_meses.axvline(cur_dia, color='black', linestyle='-', linewidth=1.2, zorder=3)
-            cur_dia += timedelta(days=1)
+        dibujar_barra_meses(ax_grafico, ax_meses)
+        fig.subplots_adjust(left=0.10, right=0.985, top=0.97, bottom=0.04)
+        if ax_nivel is not None:
+            fig.align_ylabels([ax_nivel, ax_grafico])
+        return fig
 
-        cursor_mes = datetime(f_ini.year, f_ini.month, 1)
-        while cursor_mes <= f_fin:
-            ini_seg = max(f_ini, cursor_mes)
-            if cursor_mes.month == 12:
-                siguiente_mes = datetime(cursor_mes.year + 1, 1, 1)
-            else:
-                siguiente_mes = datetime(cursor_mes.year, cursor_mes.month + 1, 1)
-            fin_seg = min(f_fin, siguiente_mes)
-
-            if fin_seg > ini_seg:
-                nom_mes = NOMBRES_MESES[cursor_mes.month]
-                dt_centro = ini_seg + (fin_seg - ini_seg) / 2
-                ax_meses.axvspan(ini_seg, fin_seg, facecolor='#666666', edgecolor='black', linewidth=1.2)
-                ax_meses.text(
-                    dt_centro, 0.5, nom_mes, color='white', fontname='Arial',
-                    fontweight='bold', fontsize=10.5, ha='center', va='center'
-                )
-            cursor_mes = siguiente_mes
-
-        ax_meses.set_xlim(f_ini, f_fin)
-        ax_meses.set_ylim(0, 1)
-        ax_meses.tick_params(left=False, bottom=False, labelleft=False, labelbottom=False)
-        for spine in ax_meses.spines.values():
-            spine.set_linewidth(1.3)
-            spine.set_color('black')
-
-        fig.tight_layout()
+    def previsualizar_grafico(self):
+        f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel = self.obtener_datos_filtrados()
+        if not puntos:
+            return
+        self.construir_figura_vectorial(f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel)
         plt.show()
 
-    def generar_archivo_dxf(self):
-        f_ini, f_fin, c_min, c_max, puntos = self.obtener_datos_filtrados()
+    def exportar_grafico_vectorial(self):
+        """Exporta directamente el gráfico vectorial (SVG o PDF) con texto editable y ejes alineados."""
+        f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel = self.obtener_datos_filtrados()
         if not puntos:
             return
 
-        nombre_sug = f"caudal_{f_ini.strftime('%Y%m%d')}_a_{f_fin.strftime('%Y%m%d')}.dxf"
+        prefijo = "caudal_vs_nivel" if puntos_nivel else "caudal"
+        nombre_sug = f"{prefijo}_{f_ini.strftime('%Y%m%d')}_a_{f_fin.strftime('%Y%m%d')}.svg"
+        ruta_sug = os.path.join(self.dir_trabajo or "", nombre_sug)
+
+        ruta_vec, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar Gráfico Vectorial (SVG / PDF)",
+            ruta_sug,
+            "Gráfico Vectorial SVG (*.svg);;Documento Vectorial PDF (*.pdf)"
+        )
+        if not ruta_vec:
+            return
+
+        fig = None
+        try:
+            ext = os.path.splitext(ruta_vec)[1].lower().lstrip(".")
+            formato = ext if ext in ("svg", "pdf") else "svg"
+            if not ruta_vec.lower().endswith(f".{formato}"):
+                ruta_vec = f"{ruta_vec}.{formato}"
+            fig = self.construir_figura_vectorial(f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel)
+            fig.savefig(ruta_vec, format=formato, bbox_inches='tight', pad_inches=0.12, facecolor='white')
+            QMessageBox.information(
+                self,
+                "Gráfico Vectorial Generado",
+                f"El archivo vectorial ({formato.upper()}) se guardó correctamente en:\n{ruta_vec}"
+            )
+        except Exception as ex:
+            QMessageBox.critical(self, "Error al exportar vectorial", f"No se pudo guardar el gráfico vectorial:\n{ex}")
+        finally:
+            if fig is not None:
+                plt.close(fig)
+
+    def generar_archivo_dxf(self):
+        f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel = self.obtener_datos_filtrados()
+        if not puntos:
+            return
+
+        prefijo = "caudal_vs_nivel" if puntos_nivel else "caudal"
+        nombre_sug = f"{prefijo}_{f_ini.strftime('%Y%m%d')}_a_{f_fin.strftime('%Y%m%d')}.dxf"
         ruta_sug = os.path.join(self.dir_trabajo or "", nombre_sug)
 
         ruta_dxf, _ = QFileDialog.getSaveFileName(
             self,
-            "Guardar Gráfico de Caudales en DXF",
+            "Guardar Gráfico de Caudales vs. Nivel (DXF + SVG)",
             ruta_sug,
             "Archivos DXF (*.dxf)"
         )
         if not ruta_dxf:
             return
 
+        fig = None
         try:
-            escribir_dxf_caudales(ruta_dxf, f_ini, f_fin, c_min, c_max, puntos)
+            escribir_dxf_caudales(
+                ruta_dxf, f_ini, f_fin, c_min, c_max, puntos,
+                puntos_nivel=puntos_nivel, nivel_min=n_min, nivel_max=n_max
+            )
+            # Guardar automáticamente el gráfico vectorial SVG con el mismo nombre base
+            ruta_svg = os.path.splitext(ruta_dxf)[0] + ".svg"
+            fig = self.construir_figura_vectorial(f_ini, f_fin, c_min, c_max, puntos, n_min, n_max, puntos_nivel)
+            fig.savefig(ruta_svg, format='svg', bbox_inches='tight', pad_inches=0.12, facecolor='white')
+
+            detalle_nivel = (
+                f"\nRegistros de nivel del embalse: {len(puntos_nivel)} ({n_min:.2f} a {n_max:.2f} m)"
+                if puntos_nivel else ""
+            )
             QMessageBox.information(
                 self,
-                "DXF Generado Exitosamente",
-                f"El archivo DXF se guardó correctamente en:\n{ruta_dxf}\n\n"
-                f"Total de registros exportados: {len(puntos)}\n"
-                f"Marco de caudal: {c_min:.1f} a {c_max:.1f} cm³/s\n"
+                "DXF y SVG Generados Exitosamente",
+                f"Archivos guardados correctamente:\n"
+                f"• CAD (DXF): {ruta_dxf}\n"
+                f"• Vectorial (SVG): {ruta_svg}\n\n"
+                f"Registros de caudal exportados: {len(puntos)} ({c_min:.1f} a {c_max:.1f} cm³/s)"
+                f"{detalle_nivel}\n"
                 f"Período: {f_ini.strftime('%d/%m/%Y')} a {f_fin.strftime('%d/%m/%Y')}"
             )
         except Exception as ex:
-            QMessageBox.critical(self, "Error al generar DXF", f"No se pudo escribir el archivo DXF:\n{ex}")
+            QMessageBox.critical(self, "Error al generar archivos", f"No se pudo escribir el DXF/SVG:\n{ex}")
+        finally:
+            if fig is not None:
+                plt.close(fig)
 
 
 if __name__ == '__main__':

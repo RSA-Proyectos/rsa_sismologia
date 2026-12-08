@@ -249,7 +249,44 @@ def Guardar_dia(eventos_reporte,catalogo,eventos,root,responsables,resumen,direc
     #return eventos_reporte,catalogo,eventos,vector,canales_eventos_dia,root,variable_responsables,resumen
     escritura_archivo(directorios['archivo_reporte'],eventos_reporte)        
     escritura_archivo(directorios['archivo_catalogo'],catalogo)
-    escritura_archivo(directorios['archivo_csv'],eventos)
+
+    # Preservar filas CONTROL ya existentes en disco si la lista en memoria no las incluye
+    archivo_csv = directorios['archivo_csv']
+    eventos_a_guardar = list(eventos) if eventos is not None else []
+    if archivo_csv and os.path.isfile(archivo_csv):
+        try:
+            eventos_disco = lectura_archivo(archivo_csv) or []
+            claves_memoria = set()
+            for fila in eventos_a_guardar:
+                if fila and len(fila) > 1:
+                    clave = str(fila[1]).strip().replace(".sis", "")
+                    if len(clave) == 13 and clave[6] == "_":
+                        clave = "20" + clave
+                    claves_memoria.add(clave)
+
+            filas_control_faltantes = []
+            for fila_d in eventos_disco:
+                if fila_d and len(fila_d) > 2 and str(fila_d[2]).strip().upper() == "CONTROL":
+                    clave_d = str(fila_d[1]).strip().replace(".sis", "")
+                    if len(clave_d) == 13 and clave_d[6] == "_":
+                        clave_d = "20" + clave_d
+                    if clave_d and clave_d not in claves_memoria:
+                        filas_control_faltantes.append(fila_d)
+                        claves_memoria.add(clave_d)
+
+            if filas_control_faltantes:
+                eventos_a_guardar.extend(filas_control_faltantes)
+                eventos_a_guardar.sort(
+                    key=lambda f: (
+                        "20" + str(f[1]).strip().replace(".sis", "")
+                        if len(f) > 1 and len(str(f[1]).strip().replace(".sis", "")) == 13
+                        else (str(f[1]).strip().replace(".sis", "") if len(f) > 1 else "")
+                    )
+                )
+        except Exception as e:
+            print(f"[WARN] No se pudieron fusionar filas CONTROL en Guardar_dia: {e}")
+
+    escritura_archivo(archivo_csv, eventos_a_guardar)
     escritura_archivo(directorios['archivo_responsables'],responsables)
     escritura_archivo(directorios['archivo_resumen'],resumen)
     # Crear el objeto de árbol y agregar la raíz

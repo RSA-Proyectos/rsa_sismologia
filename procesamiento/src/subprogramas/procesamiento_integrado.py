@@ -709,7 +709,7 @@ class Procesar_evento(QWidget):
 
             # 4. Señal discreta en pantalla
             self.mostrar_submensaje("Cambios almacenados (no guardados en disco aún).")
-            escritura_archivo(self.directorios['archivo_csv'], self.eventos) 
+            self.guardar_matriz_eventos_csv()
         except Exception as e:
             print("Error en _estaciones_devuelven_cambios:", e)
 
@@ -1292,11 +1292,53 @@ class Procesar_evento(QWidget):
         self.lbl_codigo = {}
         self.ck_box_hab_canal = [0 for _ in range(16)]
 
+    def guardar_matriz_eventos_csv(self):
+        """
+        Escribe AAAAMMDD000000.csv preservando cualquier fila CONTROL existente en disco
+        (p. ej. agregada externamente desde caudales_filtraciones.py) que no figure en self.eventos.
+        """
+        archivo_csv = self.directorios.get('archivo_csv', '')
+        if not archivo_csv:
+            return
+        if os.path.isfile(archivo_csv):
+            try:
+                eventos_disco = lectura_archivo(archivo_csv) or []
+                claves_memoria = set()
+                for fila in self.eventos:
+                    if fila and len(fila) > 1:
+                        clave = str(fila[1]).strip().replace(".sis", "")
+                        if len(clave) == 13 and clave[6] == "_":
+                            clave = "20" + clave
+                        claves_memoria.add(clave)
+
+                agregados = False
+                for fila_d in eventos_disco:
+                    if fila_d and len(fila_d) > 2 and str(fila_d[2]).strip().upper() == "CONTROL":
+                        clave_d = str(fila_d[1]).strip().replace(".sis", "")
+                        if len(clave_d) == 13 and clave_d[6] == "_":
+                            clave_d = "20" + clave_d
+                        if clave_d and clave_d not in claves_memoria:
+                            self.eventos.append(fila_d)
+                            claves_memoria.add(clave_d)
+                            agregados = True
+
+                if agregados:
+                    self.eventos.sort(
+                        key=lambda f: (
+                            "20" + str(f[1]).strip().replace(".sis", "")
+                            if len(f) > 1 and len(str(f[1]).strip().replace(".sis", "")) == 13
+                            else (str(f[1]).strip().replace(".sis", "") if len(f) > 1 else "")
+                        )
+                    )
+            except Exception as e:
+                print(f"[WARN] No se pudieron fusionar filas CONTROL al guardar {archivo_csv}: {e}")
+        escritura_archivo(archivo_csv, self.eventos)
+
     def guardar_evento(self):
         """
         Guarda en disco los CSV principales del día.
         """
-        escritura_archivo(self.directorios['archivo_csv'], self.eventos)
+        self.guardar_matriz_eventos_csv()
         escritura_archivo(self.directorios['archivo_reporte'], self.eventos_reporte)
         escritura_archivo(self.directorios['archivo_catalogo'], self.catalogo)
 
@@ -1517,7 +1559,7 @@ class Procesar_evento(QWidget):
                         if Path(ev[1]).stem == stem:
                             self.eventos[idx_ev] = evento_extraido
                             break
-                    escritura_archivo(self.directorios['archivo_csv'], self.eventos)
+                    self.guardar_matriz_eventos_csv()
 
                 QMessageBox.information(
                     self.window(),
@@ -1567,7 +1609,7 @@ class Procesar_evento(QWidget):
             if nuevo_tipo == 'SISMO' and evento_modificado:
                 self.asegurar_extraccion_sis(evento_modificado[1])
 
-            escritura_archivo(self.directorios['archivo_csv'], self.eventos)
+            self.guardar_matriz_eventos_csv()
             self.sincronizar_archivos_dia_y_periodos()
 
             # Refrescar la lista de eventos para reflejar el nuevo estado visual
@@ -1827,7 +1869,7 @@ class Procesar_evento(QWidget):
 
             # 4) Refrescar lista y trasladar exactamente el último evento activo en Fases al combo principal
             tipo_actual = self.ui.cmbx_t_evento.currentText()
-            self.cargar_combo_eventos(tipo_actual)
+            cargar_combo_eventos(self, tipo_actual)
             if evento_prev:
                 idx_ev = self.ui.cmbx_eventos.findText(evento_prev)
                 if idx_ev == -1:

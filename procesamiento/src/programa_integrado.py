@@ -41,6 +41,7 @@ from subprogramas.extraer_integrado import Extraer_evento
 from subprogramas.marcar_eventos import Marcar_evento
 from subprogramas.procesamiento_integrado import Procesar_evento
 from subprogramas.reporte_diario import Reporte_diario
+from subprogramas.estado_estaciones import EstadoEstaciones
 from subprogramas.reporte_acumulado import Reporte_periodo
 from subprogramas.reporte_enjambre import Reporte_enjambre
 from subprogramas.inicio import Inicio_proceso
@@ -491,13 +492,17 @@ class VentanaPrincipal(QMainWindow):
         self.menu_procesamiento.addAction(self.accion_cambiar_fecha_admin)
 
         ##########################################################################################
-        #  Menú cinco: Otros Informes
+        #  Menú cinco: Día (Reporte diario y Estado de estaciones)
         ##########################################################################################
-        self.menu_otros_informes = self.barra_menu.addMenu('Otros Informes')
+        self.menu_otros_informes = self.barra_menu.addMenu('Día')
 
         self.accion_reporte_diario = QAction('Reporte diario', self)
         self.accion_reporte_diario.triggered.connect(self.reporte_diario)
         self.menu_otros_informes.addAction(self.accion_reporte_diario)
+
+        self.accion_estado_estaciones = QAction('Estado de estaciones', self)
+        self.accion_estado_estaciones.triggered.connect(self.estado_estaciones)
+        self.menu_otros_informes.addAction(self.accion_estado_estaciones)
 
         ##########################################################################################
         #  Menú seis: Ayuda (Siempre activo en cualquier estado o subprograma)
@@ -905,6 +910,20 @@ class VentanaPrincipal(QMainWindow):
             True
         )
 
+    def estado_estaciones(self):
+        """Cargar subprograma Estado de Estaciones (envolvente 24 h vs umbral de ruido)"""
+        widget_estado = EstadoEstaciones(
+            self.archivo,
+            self.directorio_trabajo,
+            self.responsable,
+            self.periodo
+        )
+        self.cargar_widget_menu(
+            widget_estado,
+            'PROCESAMIENTO INTEGRADO - ESTADO DE ESTACIONES',
+            True
+        )
+
     ##########################################################################################
     #  Menú seis: Ayuda
     ##########################################################################################
@@ -1002,7 +1021,7 @@ class VentanaPrincipal(QMainWindow):
         )
         en_subprograma_diario = isinstance(
             self.widget_activo,
-            (Marcar_evento, Extraer_evento, Procesar_evento, Reporte_diario),
+            (Marcar_evento, Extraer_evento, Procesar_evento, Reporte_diario, EstadoEstaciones),
         )
         visible_barra = es_admin_rsa and en_modo_diario and (self.widget_activo is None or en_subprograma_diario)
         visible_menu = es_admin_rsa and en_modo_diario and (self.widget_activo is None)
@@ -1092,6 +1111,7 @@ class VentanaPrincipal(QMainWindow):
             Extraer_evento: self.extraer_eventos,
             Procesar_evento: self.procesamiento,
             Reporte_diario: self.reporte_diario,
+            EstadoEstaciones: self.estado_estaciones,
         }
         clase_activa = type(self.widget_activo) if self.widget_activo is not None else None
         lanzador = mapa_recarga.get(clase_activa)

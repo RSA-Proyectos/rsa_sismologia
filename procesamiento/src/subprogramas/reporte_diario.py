@@ -21,6 +21,8 @@ if ruta_datos not in sys.path:
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
+from obspy import read as obspy_read
 
 from rsa_io import leer_mseed,Guardar_dia
 from rsa_dominio import calidad_estacion
@@ -33,16 +35,20 @@ from metodos_rsa import (
     sincronizar_otras_redes_dia,
 )
 from rsa_pdf_catalogo import reporte_resumen_modos
-from metodos_gestion import parametros_estaciones,obtener_directorios
+from metodos_gestion import parametros_estaciones, obtener_directorios, obtencion_hora
 from metodos_reportes_individuales import generar_reporte_sismo,generar_reporte_acelerograma
 import csv
 import matplotlib.pyplot as plt
 import numpy as np
 from PyQt5 import uic
-from PyQt5.QtWidgets import (QMainWindow,QMessageBox,QDialog,QLabel,QCheckBox,QComboBox,QLineEdit,QSpinBox,QPushButton)
-from PyQt5.QtCore import QDate
+from PyQt5.QtWidgets import (
+    QMainWindow, QMessageBox, QDialog, QLabel, QCheckBox, QComboBox,
+    QLineEdit, QSpinBox, QPushButton, QWidget, QScrollArea,
+    QVBoxLayout, QHBoxLayout, QGridLayout, QSplitter, QProgressDialog,
+    QApplication
+)
+from PyQt5.QtCore import QDate, Qt, QThread, pyqtSignal
 import xml.etree.ElementTree as ET
-from PyQt5.QtCore import pyqtSignal
 
 
 
@@ -291,18 +297,95 @@ class Reporte_diario(QMainWindow):
         QMessageBox.information(self,self.tr("Aviso"),self.tr("¡Archivos Guardados!")) 
 
     def estacion_calidad(self):
-        self.enlace=[]
-        self.comportamiento=[]
-        self.detalle=[]
-        tr_canal=leer_mseed(self.archivo,0)
-        evaluacion=calidad_estacion(tr_canal)
-        estaciones_(evaluacion,self.directorios['archivo_csv'],self).exec_()
-        with open(self.archivo_comportamiento, 'w', newline='') as archivo_grabar:
-                escritor_csv = csv.writer(archivo_grabar,delimiter=';')
+        """
+        Evalúa en segundo plano (con barra de progreso) la envolvente de 24 h y el umbral de ruido
+        de todas las estaciones con MiniSEED diario y abre la pantalla emergente con visor gráfico
+        embebido para inspeccionar enlaces, calcular comportamiento y guardar AAAAMMDD_est.csv.
+        """
+        if not self.archivo or not hasattr(self, 'directorios'):
+            QMessageBox.warning(self, "Aviso", "Debe seleccionar primero un día válido en el calendario.")
+            return
+
+        dir_registros = self.directorios.get('Directorio_registros', '')
+        if not dir_registros or not os.path.isdir(dir_registros):
+            QMessageBox.warning(
+                self,
+                "Sin registros continuos",
+                f"No se encontró el directorio de registros continuos:\n{dir_registros}"
+            )
+            return
+
+        self.enlace = []
+        self.comportamiento = []
+        self.detalle = []
+
+        # Barra de progreso mientras el hilo lee MiniSEED diarios y evalúa la envolvente de cada estación
+        progreso = QProgressDialog("Preparando evaluación de estaciones...", "Cancelar", 0, 100, self)
+        progreso.setWindowTitle("Evaluación de Estaciones y Enlace")
+        progreso.setWindowModality(Qt.WindowModal)
+        progreso.setMinimumDuration(0)
+        progreso.setMinimumWidth(420)
+        progreso.setValue(0)
+        progreso.show()
+        QApplication.processEvents()
+
+        hilo = HiloEvaluacionEstaciones(self.archivo, self.directorios, self)
+        resultado_eval = {"evaluacion": None, "error": None, "cancelado": False}
+
+        def al_progresar(actual, total, mensaje):
+            progreso.setMaximum(max(1, total))
+            progreso.setValue(actual)
+            progreso.setLabelText(mensaje)
+
+        def al_finalizar(evaluacion_res):
+            resultado_eval["evaluacion"] = evaluacion_res
+
+        def al_fallar(msg_err):
+            resultado_eval["error"] = msg_err
+
+        def al_cancelar():
+            resultado_eval["cancelado"] = True
+            hilo.requestInterruption()
+
+        hilo.progreso.connect(al_progresar)
+        hilo.terminado.connect(al_finalizar)
+        hilo.error.connect(al_fallar)
+        progreso.canceled.connect(al_cancelar)
+
+        hilo.start()
+        while hilo.isRunning():
+            QApplication.processEvents()
+            hilo.wait(30)
+
+        progreso.close()
+
+        if resultado_eval["cancelado"]:
+            return
+        if resultado_eval["error"]:
+            QMessageBox.critical(self, "Error en evaluación", f"No se pudo evaluar las estaciones:\n{resultado_eval['error']}")
+            return
+
+        evaluacion = resultado_eval["evaluacion"]
+        if not evaluacion or not any(v != -1 for v in evaluacion[0].values()):
+            QMessageBox.information(
+                self,
+                "Sin registros",
+                "No se encontraron archivos MiniSEED diarios de 24 horas para evaluar en este día."
+            )
+            return
+
+        dialogo = estaciones_(evaluacion, self.directorios['archivo_csv'], self)
+        dialogo.exec_()
+
+        try:
+            with open(self.archivo_comportamiento, 'w', newline='') as archivo_grabar:
+                escritor_csv = csv.writer(archivo_grabar, delimiter=';')
                 escritor_csv.writerow(self.parametros['CODIGO'])
                 escritor_csv.writerow(self.enlace)
                 escritor_csv.writerow(self.comportamiento)
                 escritor_csv.writerow(self.detalle)
+        except Exception as e_csv:
+            QMessageBox.warning(self, "Aviso al guardar", f"No se pudo escribir {self.archivo_comportamiento}:\n{e_csv}")
 
     def reiniciar_evento(self):
         if self.bandera_evento==1:
@@ -501,122 +584,357 @@ class Reporte_diario(QMainWindow):
         event.accept()
 
 
+class HiloEvaluacionEstaciones(QThread):
+    """
+    Hilo de trabajo que lee los registros continuos MiniSEED de 24 h de las estaciones
+    disponibles y ejecuta `calidad_estacion()` reportando el avance estación por estación.
+    """
+    progreso = pyqtSignal(int, int, str)
+    terminado = pyqtSignal(object)
+    error = pyqtSignal(str)
+
+    def __init__(self, archivo, directorios, parent=None):
+        super().__init__(parent)
+        self.archivo = archivo
+        self.directorios = directorios
+
+    def run(self):
+        try:
+            parametros = parametros_estaciones()
+            codigos = parametros['CODIGO']
+            num_estaciones = len(codigos)
+            fecha_ = obtencion_hora(self.archivo)
+            dir_registros = self.directorios.get('Directorio_registros', '')
+            sufijo_4d = fecha_.strftime('_%Y%m%d_%H%M%S.mseed')
+            sufijo_2d = fecha_.strftime('_%y%m%d_%H%M%S.mseed')
+
+            # Localizar primero únicamente las estaciones que realmente tienen archivo en disco
+            disponibles = []
+            for idx, cod in enumerate(codigos):
+                ruta_4d = os.path.join(dir_registros, cod + sufijo_4d)
+                ruta_2d = os.path.join(dir_registros, cod + sufijo_2d)
+                if os.path.isfile(ruta_4d):
+                    disponibles.append((idx, cod, ruta_4d))
+                elif os.path.isfile(ruta_2d):
+                    disponibles.append((idx, cod, ruta_2d))
+
+            total = len(disponibles)
+            tr_canal = [[] for _ in range(num_estaciones)]
+            if total == 0:
+                self.progreso.emit(1, 1, "No se encontraron registros continuos para este día.")
+                self.terminado.emit(({i: -1 for i in range(num_estaciones)}, []))
+                return
+
+            for paso_idx, (idx_est, cod, ruta_ms) in enumerate(disponibles, start=1):
+                if self.isInterruptionRequested():
+                    return
+                self.progreso.emit(
+                    paso_idx,
+                    total + 1,
+                    f"Leyendo registro 24 h ({paso_idx}/{total}): {cod}..."
+                )
+                try:
+                    tr_canal[idx_est] = obspy_read(ruta_ms)
+                except Exception as e_rd:
+                    print(f"[WARN] No se pudo leer {ruta_ms}: {e_rd}")
+
+            if self.isInterruptionRequested():
+                return
+
+            self.progreso.emit(total + 1, total + 1, "Calculando envolventes y umbrales de ruido...")
+            evaluacion = calidad_estacion(tr_canal)
+            self.terminado.emit(evaluacion)
+        except Exception as exc:
+            self.error.emit(str(exc))
+
+
 class estaciones_(QDialog):
-    def __init__(self, evaluacion,archivo,parent=None):
-        super(estaciones_,self).__init__()
-        self.parent=parent
-        self.parametros=parametros_estaciones() ##parametros son los parametros de las estaciones (nombre_canal_total_,nombre_canal,tipo_canal_,n_canales_,hab_canal)
-        self.numero_estaciones=len(self.parametros['NOMBRE'])
-        self.archivo=archivo
-        self.evaluacion=evaluacion[0]
-        self.tr_Canal=evaluacion[1]
-        self.hab_canal=self.parametros['HAB_CANAL']
-        self.setFixedSize(410, 420)
-        ruta_ui =  os.path.join(ruta_proyecto,"src", "ui", "estaciones.ui")
-        ruta_ui = os.path.abspath(ruta_ui)
-        uic.loadUi(ruta_ui, self)
+    """
+    Ventana emergente de Evaluación de Estaciones y Enlace con panel izquierdo de controles
+    (tabla dinámica desplazable) y panel derecho con visor gráfico Matplotlib embebido.
+    """
+    MAX_GRAFICOS_PAGINA = 4
 
+    def __init__(self, evaluacion, archivo, parent=None):
+        super(estaciones_, self).__init__(parent)
+        self.parent = parent
+        self.parametros = parametros_estaciones()
+        self.numero_estaciones = len(self.parametros['NOMBRE'])
+        self.archivo = archivo
+        self.evaluacion = evaluacion[0]
+        self.tr_Canal = evaluacion[1]
+        self.hab_canal = self.parametros['HAB_CANAL']
+        self.pagina_graficos = 0
 
-        self.ck_box_disp_canal={}
-        self.ck_box_hab_canal={}
-        self.ck_box_comentario={}
-        self.lbl_nombre={}
-        self.lbl_codigo={}
-        self.ck_box_hab_canal = [0 for x in range(16)]
-        self.ck_box_disp_canal = [0 for x in range(16)]
-        self.cmb_box_comentario = [0 for x in range(16)]
-        self.lnedit_eval_canal = [0 for x in range(16)]#QLineEdit
-        self.sp_box_canal = [0 for x in range(16)]#QSpinBox
-        self.lbl_comportamiento={}
-        nombre_canal_total_=self.parametros['NOMBRE']
-        nombre_canal=self.parametros['CODIGO']
-        self.lbl_grafico=QLabel("PLOT",self)
-        self.lbl_grafico.setGeometry(246, 20, 51, 16)  #setGeometry(x, y, width, height)
-        self.lbl_grafico=QLabel("EVALUAC.",self)
-        self.lbl_grafico.setGeometry(300, 18, 51, 16)  #setGeometry(x, y, width, height)
-        self.lbl_grafico=QLabel("ENLACE",self)
-        self.lbl_grafico.setGeometry(370, 18, 51, 16)  #setGeometry(x, y, width, height)
-        self.lbl_grafico=QLabel("COMP.",self)
-        self.lbl_grafico.setGeometry(430, 18, 51, 16)  #setGeometry(x, y, width, height)
-        self.lbl_grafico=QLabel("DET.",self)
-        self.lbl_grafico.setGeometry(500, 18, 51, 16)  #setGeometry(x, y, width, height)
-        k=0
-        self.indice_estaciones=[]
-        for i in range(0,self.numero_estaciones):
+        self.setWindowTitle("Evaluación de Estaciones, Enlace y Umbral de Ruido")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.resize(1180, 640)
+
+        self.ck_box_disp_canal = {}
+        self.lnedit_eval_canal = {}
+        self.sp_box_canal = {}
+        self.lbl_comportamiento = {}
+        self.cmb_box_comentario = {}
+        self.lbl_nombre = {}
+        self.lbl_codigo = {}
+
+        nombre_canal_total_ = self.parametros['NOMBRE']
+        nombre_canal = self.parametros['CODIGO']
+
+        layout_raiz = QVBoxLayout(self)
+        splitter = QSplitter(Qt.Horizontal, self)
+
+        # =====================================================================
+        # PANEL IZQUIERDO: Tabla desplazable de estaciones y controles
+        # =====================================================================
+        panel_izq = QWidget(splitter)
+        layout_izq = QVBoxLayout(panel_izq)
+        layout_izq.setContentsMargins(4, 4, 4, 4)
+
+        scroll = QScrollArea(panel_izq)
+        scroll.setWidgetResizable(True)
+        contenedor = QWidget()
+        grid = QGridLayout(contenedor)
+        grid.setContentsMargins(6, 6, 6, 6)
+        grid.setVerticalSpacing(4)
+
+        encabezados = ["ESTACIÓN", "COD.", "PLOT", "EVAL. (%)", "ENLACE (%)", "COMP. (%)", "DETALLE"]
+        for col, txt in enumerate(encabezados):
+            lbl_hdr = QLabel(f"<b>{txt}</b>", contenedor)
+            grid.addWidget(lbl_hdr, 0, col)
+
+        lista_detalle = ["1. OK", "2. Enlace caido", "3. Mantenimiento", "4. Causa 1", "5. Causa 2", "6. Otro"]
+        k = 0
+        self.indice_estaciones = []
+        for i in range(0, self.numero_estaciones):
             self.parent.comportamiento.append(0)
             self.parent.detalle.append(0)
             self.parent.enlace.append(0)
-            if self.evaluacion[i]!=-1:
-                self.lbl_nombre[k]=QLabel(nombre_canal_total_[i],self)
-                self.lbl_nombre[k].setGeometry(15, k*25+35, 150, 24)  #setGeometry(x, y, width, height)
-                self.lbl_codigo[k]=QLabel(nombre_canal[i],self)
-                self.lbl_codigo[k].setGeometry(150, k*25+35, 150, 24)  #setGeometry(x, y, width, height)
-                self.ck_box_disp_canal[k]=QCheckBox(self)
-                self.ck_box_disp_canal[k].setGeometry(257, k*25+35, 50, 24)  #setGeometry(x, y, width, height)
-                self.lnedit_eval_canal[k]=QLineEdit(self)
-                self.lnedit_eval_canal[k].setGeometry(300, k*25+35, 40, 24)  #setGeometry(x, y, width, height)
-                self.lnedit_eval_canal[k].setText(str(self.evaluacion[i]))#Se carga el valor de la evalaucion
-                self.sp_box_canal[k]=QSpinBox(self)
-                self.sp_box_canal[k].setGeometry(365, k*25+35, 50, 24)  #setGeometry(x, y, width, height)
-                self.parent.enlace[i]=100
-                self.parent.comportamiento[i]=self.evaluacion[i]
-                self.sp_box_canal[k].setRange(0,100)#El maximo valor del sp box es 100
-                self.sp_box_canal[k].setSingleStep(10)
-                self.sp_box_canal[k].setValue(self.parent.enlace[i])#Se carga el valor del enlace con 100%
-                self.lbl_comportamiento[k]=QLabel(self)
-                self.lbl_comportamiento[k].setGeometry(430, k*25+35, 150, 24)  #setGeometry(x, y, width, height)
-                self.lbl_comportamiento[k].setText(str(self.parent.comportamiento[i]))
-                self.cmb_box_comentario[k]=QComboBox(self)
-                self.cmb_box_comentario[k].setGeometry(470, k*25+35, 100, 24)  #setGeometry(x, y, width, height)
-                lista_detalle = ["1. OK", "2. Enlace caido", "3. Mantenimiento","4. Causa 1","5. Causa 2","6. Otro"]
-                self.cmb_box_comentario[k].addItems(lista_detalle)
-                self.indice_estaciones.append(i)
-                k=k+1
-        self.indice=0    
-        self.btn_Graficar=QPushButton("Graficar",self)
-        self.btn_Graficar.setGeometry(210, 450, 80, 24)  #setGeometry(x, y, width, height)
-        self.btn_Graficar.clicked.connect(self.graficar)
-        self.btn_Calcular=QPushButton("Calcular",self)
-        self.btn_Calcular.setGeometry(310, 450, 80, 24)  #setGeometry(x, y, width, height)
-        self.btn_Calcular.clicked.connect(self.calcular)
-        self.btn_Salir=QPushButton("Salir",self)
-        self.btn_Salir.setGeometry(410, 450, 80, 24)  #setGeometry(x, y, width, height)
-        self.btn_Salir.clicked.connect(self.close)
+            if self.evaluacion.get(i, -1) != -1:
+                fila_grid = k + 1
+                self.lbl_nombre[k] = QLabel(str(nombre_canal_total_[i]), contenedor)
+                self.lbl_codigo[k] = QLabel(str(nombre_canal[i]), contenedor)
 
-    
+                self.ck_box_disp_canal[k] = QCheckBox(contenedor)
+                if k == 0:
+                    self.ck_box_disp_canal[k].setChecked(True)
+                self.ck_box_disp_canal[k].stateChanged.connect(self.al_cambiar_seleccion_grafico)
+
+                self.lnedit_eval_canal[k] = QLineEdit(contenedor)
+                self.lnedit_eval_canal[k].setMaximumWidth(52)
+                self.lnedit_eval_canal[k].setReadOnly(True)
+                self.lnedit_eval_canal[k].setText(str(self.evaluacion[i]))
+
+                self.sp_box_canal[k] = QSpinBox(contenedor)
+                self.sp_box_canal[k].setRange(0, 100)
+                self.sp_box_canal[k].setSingleStep(10)
+                self.parent.enlace[i] = 100
+                self.parent.comportamiento[i] = self.evaluacion[i]
+                self.sp_box_canal[k].setValue(self.parent.enlace[i])
+                self.sp_box_canal[k].valueChanged.connect(self.calcular)
+
+                self.lbl_comportamiento[k] = QLabel(str(self.parent.comportamiento[i]), contenedor)
+                self.cmb_box_comentario[k] = QComboBox(contenedor)
+                self.cmb_box_comentario[k].addItems(lista_detalle)
+
+                grid.addWidget(self.lbl_nombre[k], fila_grid, 0)
+                grid.addWidget(self.lbl_codigo[k], fila_grid, 1)
+                grid.addWidget(self.ck_box_disp_canal[k], fila_grid, 2)
+                grid.addWidget(self.lnedit_eval_canal[k], fila_grid, 3)
+                grid.addWidget(self.sp_box_canal[k], fila_grid, 4)
+                grid.addWidget(self.lbl_comportamiento[k], fila_grid, 5)
+                grid.addWidget(self.cmb_box_comentario[k], fila_grid, 6)
+
+                self.indice_estaciones.append(i)
+                k += 1
+
+        grid.setRowStretch(k + 1, 1)
+        scroll.setWidget(contenedor)
+        layout_izq.addWidget(scroll)
+
+        # Botones de selección rápida y acciones
+        layout_sel = QHBoxLayout()
+        self.btn_sel_todas = QPushButton("Seleccionar todas", panel_izq)
+        self.btn_sel_todas.clicked.connect(lambda: self.cambiar_seleccion_masiva(True))
+        self.btn_sel_ninguna = QPushButton("Limpiar selección", panel_izq)
+        self.btn_sel_ninguna.clicked.connect(lambda: self.cambiar_seleccion_masiva(False))
+        layout_sel.addWidget(self.btn_sel_todas)
+        layout_sel.addWidget(self.btn_sel_ninguna)
+        layout_izq.addLayout(layout_sel)
+
+        layout_botones = QHBoxLayout()
+        self.btn_Graficar = QPushButton("Graficar", panel_izq)
+        self.btn_Graficar.clicked.connect(self.graficar)
+        self.btn_Calcular = QPushButton("Calcular", panel_izq)
+        self.btn_Calcular.clicked.connect(self.calcular)
+        self.btn_Salir = QPushButton("Guardar y Salir", panel_izq)
+        self.btn_Salir.clicked.connect(self.close)
+        layout_botones.addWidget(self.btn_Graficar)
+        layout_botones.addWidget(self.btn_Calcular)
+        layout_botones.addWidget(self.btn_Salir)
+        layout_izq.addLayout(layout_botones)
+
+        # =====================================================================
+        # PANEL DERECHO: Pantalla de gráficos embebida (Envolvente vs Umbral RUIDO)
+        # =====================================================================
+        panel_der = QWidget(splitter)
+        layout_der = QVBoxLayout(panel_der)
+        layout_der.setContentsMargins(4, 4, 4, 4)
+
+        self.figura_env = Figure(figsize=(7.5, 5.5), dpi=100)
+        self.canvas_env = FigureCanvas(self.figura_env)
+        self.toolbar_env = NavigationToolbar(self.canvas_env, panel_der)
+        layout_der.addWidget(self.toolbar_env)
+        layout_der.addWidget(self.canvas_env, stretch=1)
+
+        # Barra de paginación inferior (cuando hay > 4 estaciones marcadas)
+        layout_pag = QHBoxLayout()
+        self.btn_pag_ant = QPushButton("◀ Anterior", panel_der)
+        self.btn_pag_ant.clicked.connect(lambda: self.cambiar_pagina(-1))
+        self.lbl_pag_info = QLabel("", panel_der)
+        self.lbl_pag_info.setAlignment(Qt.AlignCenter)
+        self.btn_pag_sig = QPushButton("Siguiente ▶", panel_der)
+        self.btn_pag_sig.clicked.connect(lambda: self.cambiar_pagina(1))
+        layout_pag.addWidget(self.btn_pag_ant)
+        layout_pag.addWidget(self.lbl_pag_info, stretch=1)
+        layout_pag.addWidget(self.btn_pag_sig)
+        layout_der.addLayout(layout_pag)
+
+        splitter.addWidget(panel_izq)
+        splitter.addWidget(panel_der)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([500, 680])
+        layout_raiz.addWidget(splitter)
+
+        self.indice = 0
+        self.graficar()
+
+    def cambiar_seleccion_masiva(self, marcar):
+        for chk in self.ck_box_disp_canal.values():
+            chk.blockSignals(True)
+            chk.setChecked(marcar)
+            chk.blockSignals(False)
+        self.pagina_graficos = 0
+        self.graficar()
+
+    def al_cambiar_seleccion_grafico(self):
+        self.pagina_graficos = 0
+        self.graficar()
+
+    def cambiar_pagina(self, delta):
+        seleccionadas = [i for i in range(len(self.indice_estaciones)) if self.ck_box_disp_canal[i].isChecked()]
+        total_pags = max(1, (len(seleccionadas) + self.MAX_GRAFICOS_PAGINA - 1) // self.MAX_GRAFICOS_PAGINA)
+        self.pagina_graficos = (self.pagina_graficos + delta) % total_pags
+        self.graficar()
+
     def graficar(self):
-        nombre_canal_total_=self.parametros['NOMBRE']
-        nivel_ruido_=self.parametros['RUIDO']
-        dia_="20"+self.archivo[-16:-14]+"/"+self.archivo[-14:-12]+"/"+self.archivo[-12:-10]
-        for i in range(0,len(self.indice_estaciones)):
-            if self.ck_box_disp_canal[i].checkState()==2:
-                muestras=len(self.tr_Canal[i])
-                x_1 = np.linspace(0,24,muestras)
-                fig, ax = plt.subplots()
-                titulo=nombre_canal_total_[self.indice_estaciones[i]]+"   "+dia_+"\n"
-                titulo=titulo+"Evaluación: "+str(self.evaluacion[self.indice_estaciones[i]])+"       Enlace: "+str(self.parent.enlace[self.indice_estaciones[i]])+"\nComportamiento: "+str(self.parent.comportamiento[self.indice_estaciones[i]])
-                ax.set_title(titulo)#, loc=alineacion, fontdict=fuente
-                ax.plot(x_1,self.tr_Canal[i])
-                ax.axhline(y = nivel_ruido_[self.indice_estaciones[i]], color = 'r')                
-                #ax.text(0,0,texto, fontsize=10, color='black')
-                plt.show()
+        """Dibuja en el visor embebido las envolventes de 24 h y el umbral RUIDO de las estaciones marcadas."""
+        self.figura_env.clear()
+        nombre_canal_total_ = self.parametros['NOMBRE']
+        codigo_canal_ = self.parametros['CODIGO']
+        nivel_ruido_ = self.parametros['RUIDO']
+        try:
+            dia_ = obtencion_hora(self.archivo).strftime("%Y/%m/%d")
+        except Exception:
+            dia_ = os.path.basename(str(self.archivo))
+
+        seleccionadas = [i for i in range(len(self.indice_estaciones)) if self.ck_box_disp_canal[i].isChecked()]
+        if not seleccionadas:
+            ax = self.figura_env.add_subplot(111)
+            ax.text(
+                0.5, 0.5,
+                "Marca una o más estaciones en la columna PLOT\npara visualizar su envolvente de 24 h y umbral de ruido.",
+                ha='center', va='center', fontsize=10, color='#555555', transform=ax.transAxes
+            )
+            ax.axis('off')
+            self.lbl_pag_info.setText("Sin estaciones seleccionadas")
+            self.btn_pag_ant.setEnabled(False)
+            self.btn_pag_sig.setEnabled(False)
+            self.canvas_env.draw_idle()
+            return
+
+        total_pags = max(1, (len(seleccionadas) + self.MAX_GRAFICOS_PAGINA - 1) // self.MAX_GRAFICOS_PAGINA)
+        if self.pagina_graficos >= total_pags:
+            self.pagina_graficos = 0
+
+        inicio = self.pagina_graficos * self.MAX_GRAFICOS_PAGINA
+        lote = seleccionadas[inicio:inicio + self.MAX_GRAFICOS_PAGINA]
+        n_sub = len(lote)
+
+        for pos, i in enumerate(lote, start=1):
+            ax = self.figura_env.add_subplot(n_sub, 1, pos)
+            idx_est = self.indice_estaciones[i]
+            env_est = self.tr_Canal[i]
+            muestras = len(env_est)
+            if muestras > 0:
+                paso_plot = max(1, muestras // 8000)
+                if paso_plot > 1:
+                    n_bloques = muestras // paso_plot
+                    env_plot = np.max(env_est[:n_bloques * paso_plot].reshape(n_bloques, paso_plot), axis=1)
+                else:
+                    env_plot = env_est
+                x_1 = np.linspace(0, 24, len(env_plot))
+                ax.plot(x_1, env_plot, color='#1d4ed8', linewidth=0.8)
+
+            try:
+                umbral_val = float(nivel_ruido_[idx_est])
+            except (ValueError, TypeError, IndexError):
+                umbral_val = 0.0
+            ax.axhline(y=umbral_val, color='#dc2626', linestyle='--', linewidth=1.2, label=f"Umbral ruido = {umbral_val:g}")
+
+            titulo = (
+                f"{nombre_canal_total_[idx_est]} ({codigo_canal_[idx_est]}) — {dia_}  |  "
+                f"Eval: {self.evaluacion[idx_est]:.0f}%  |  Enlace: {self.parent.enlace[idx_est]}%  |  "
+                f"Comp: {self.parent.comportamiento[idx_est]}%"
+            )
+            ax.set_title(titulo, fontsize=8.5, fontweight='bold', pad=3)
+            ax.set_xlim(0, 24)
+            ax.set_xticks(range(0, 25, 2))
+            ax.tick_params(labelsize=7.5)
+            ax.grid(True, linestyle=':', alpha=0.45)
+            ax.legend(loc='upper right', fontsize=7.2, framealpha=0.8)
+            if pos == n_sub:
+                ax.set_xlabel("Hora UTC (0 - 24 h)", fontsize=8)
+
+        self.figura_env.tight_layout(pad=0.9)
+        self.canvas_env.draw_idle()
+
+        self.lbl_pag_info.setText(
+            f"Mostrando {inicio + 1}–{inicio + n_sub} de {len(seleccionadas)} estación(es) | Página {self.pagina_graficos + 1}/{total_pags}"
+        )
+        self.btn_pag_ant.setEnabled(total_pags > 1)
+        self.btn_pag_sig.setEnabled(total_pags > 1)
 
     def calcular(self):
-        for i in range(0,len(self.indice_estaciones)):
-            enlace=int(self.sp_box_canal[i].value())
-            comp=round(100*(self.evaluacion[self.indice_estaciones[i]])/enlace,1)
-            detalle_=self.cmb_box_comentario[i].currentIndex()
-            self.parent.enlace[self.indice_estaciones[i]]=enlace
-            self.parent.comportamiento[self.indice_estaciones[i]]=comp
-            self.parent.detalle[self.indice_estaciones[i]]=detalle_
+        for i in range(0, len(self.indice_estaciones)):
+            idx_est = self.indice_estaciones[i]
+            enlace = int(self.sp_box_canal[i].value())
+            comp = round(100.0 * float(self.evaluacion[idx_est]) / enlace, 1) if enlace > 0 else 0.0
+            detalle_ = self.cmb_box_comentario[i].currentIndex()
+            self.parent.enlace[idx_est] = enlace
+            self.parent.comportamiento[idx_est] = comp
+            self.parent.detalle[idx_est] = detalle_
             self.lbl_comportamiento[i].setText(str(comp))
+        if hasattr(self, 'canvas_env'):
+            self.graficar()
 
     def closeEvent(self, event):
-        self.calcular()
+        for i in range(0, len(self.indice_estaciones)):
+            idx_est = self.indice_estaciones[i]
+            enlace = int(self.sp_box_canal[i].value())
+            comp = round(100.0 * float(self.evaluacion[idx_est]) / enlace, 1) if enlace > 0 else 0.0
+            self.parent.enlace[idx_est] = enlace
+            self.parent.comportamiento[idx_est] = comp
+            self.parent.detalle[idx_est] = self.cmb_box_comentario[i].currentIndex()
+        try:
+            self.figura_env.clf()
+        except Exception:
+            pass
         event.accept()
 
     def Salir_(self):
-        self.destroy()
+        self.close()
 
 
 

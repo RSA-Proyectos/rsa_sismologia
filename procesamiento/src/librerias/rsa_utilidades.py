@@ -651,6 +651,7 @@ def generar_directorios_unidades_basicas(
     verificar_existencia=False,
     detallar=False,
     nivel_maximo="ANIO",
+    permitir_periodo_exacto=True,
 ):
     """
     Descompone jerárquicamente el intervalo [fecha_ini, fecha_fin] en unidades básicas
@@ -771,10 +772,12 @@ def generar_directorios_unidades_basicas(
             prefijo_4d = f"{actual.year:04d}{actual.month:02d}{actual.day:02d}000000"
             ruta_2d = f"{carpeta_dia}/{prefijo_2d}"
             ruta_4d = f"{carpeta_dia}/{prefijo_4d}"
-            if not os.path.isfile(f"{ruta_2d}_cat.csv") and os.path.isfile(f"{ruta_4d}_cat.csv"):
+            if os.path.isfile(f"{ruta_4d}_cat.csv"):
                 ruta_prefijo = ruta_4d
-            else:
+            elif os.path.isfile(f"{ruta_2d}_cat.csv"):
                 ruta_prefijo = ruta_2d
+            else:
+                ruta_prefijo = ruta_4d
             unidades_dia.append({
                 'tipo': 'DIA',
                 'fecha_ini': actual,
@@ -794,7 +797,11 @@ def generar_directorios_unidades_basicas(
     else:
         # Si el reporte exacto del período completo [f_ini, f_fin] ya fue emitido en Ecuador,
         # tomarlo directamente por defecto antes de descomponer en sub-unidades
-        prefijo_exacto = _unidad_valida(f_ini, f_fin, tipo_forzado=None) if verificar_existencia else None
+        prefijo_exacto = (
+            _unidad_valida(f_ini, f_fin, tipo_forzado=None)
+            if (verificar_existencia and permitir_periodo_exacto)
+            else None
+        )
         if prefijo_exacto is not None and f_ini != f_fin:
             if (f_ini.month, f_ini.day) == (1, 1) and (f_fin.month, f_fin.day) == (12, 31) and f_ini.year == f_fin.year:
                 tipo_ex = 'ANIO'

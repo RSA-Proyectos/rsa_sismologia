@@ -2237,12 +2237,25 @@ class Reporte_periodo(QMainWindow):
                 tipo_forzado=self._obtener_tipo_periodo_activo()
             )
 
+            # Selección del nivel máximo de lectura (solo lectura, sin regenerar días):
+            #   - Mes (1) o Semana (2): siempre lee día por día (`DIA`) para no reciclar un mes/semana viejo.
+            #   - Año (0): ensambla desde sus meses/días (`MES`).
+            #   - Período / Trimestre (None): ensambla desde años/meses/días (`ANIO`) sin reciclar el mismo período.
+            tipo_act = self._obtener_tipo_periodo_activo()
+            if tipo_act in (1, 2):
+                nivel_max = "DIA"
+            elif tipo_act == 0:
+                nivel_max = "MES"
+            else:
+                nivel_max = "ANIO"
             unidades = generar_directorios_unidades_basicas(
                 fecha_ini_dt,
                 fecha_fin_dt,
                 self.directorio_trabajo,
                 verificar_existencia=True,
                 detallar=True,
+                nivel_maximo=nivel_max,
+                permitir_periodo_exacto=False,
             )
 
             conteo_unidades = {'PERIODO': 0, 'ANIO': 0, 'MES': 0, 'SEMANA': 0, 'DIA': 0}
