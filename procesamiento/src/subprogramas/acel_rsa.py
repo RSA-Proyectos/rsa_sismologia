@@ -74,6 +74,7 @@ from motores.rsa_kinemetrics_evt import (
 from rsa_lote_evt import (
     CARPETAS_EXCLUIDAS_ACEL,
     ItemLoteEVT,
+    NOMBRE_CARPETA_REFERENCIA,
     NOMBRE_INDICE_MAESTRO,
     NOMBRE_LOG_CARPETA,
     RUTA_ACEL_DEFECTO,
@@ -84,7 +85,9 @@ from rsa_lote_evt import (
     cargar_indice_maestro,
     cargar_lista_csv_evt,
     cargar_log_carpeta,
+    cargar_referencia_y_externos,
     corregir_tiempo_reset_1980,
+    es_ruta_en_referencia,
     escanear_carpeta_evt,
     escribir_mseed_atomico,
     exportar_reporte_insercion_dia_csv,
@@ -522,6 +525,9 @@ class VentanaAcelRSA(QMainWindow):
         self._mapa_maestro_por_ruta: Dict[str, ItemLoteEVT] = {}
         self._indice_por_ruta: Dict[str, int] = {}
         self._conteos_por_carpeta: Dict[str, List[int]] = {}
+        self._mapa_externos_por_ruta: Dict[str, Dict[str, str]] = {}
+        self._sha1_en_referencia: set = set()
+        self._conteos_externos_por_carpeta: Dict[str, List[int]] = {}
         self._indice_maestro_sucio: bool = False
         self._acciones_solo_archivo: List[object] = []
         self._hilo_activo: Optional[QThread] = None
@@ -579,10 +585,12 @@ class VentanaAcelRSA(QMainWindow):
         hdr.setStretchLastSection(False)
         for col in range(4):
             hdr.setSectionResizeMode(col, QHeaderView.Interactive)
-        self.arbol_eventos.setColumnWidth(0, 260)
+        self.arbol_eventos.setColumnWidth(0, 240)
         self.arbol_eventos.setColumnWidth(1, 78)
-        self.arbol_eventos.setColumnWidth(2, 52)
-        self.arbol_eventos.setColumnWidth(3, 120)
+        self.arbol_eventos.setColumnWidth(2, 108)
+        self.arbol_eventos.setColumnWidth(3, 130)
+        if self.arbol_eventos.headerItem() is not None:
+            self.arbol_eventos.headerItem().setText(2, "Est / Serial")
         self.arbol_eventos.setIndentation(14)
         self.arbol_eventos.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
@@ -843,6 +851,14 @@ class VentanaAcelRSA(QMainWindow):
             self.figura.clear()
             self.canvas.draw()
 
+    @staticmethod
+    def _formatear_estacion_serial(est_cod: str, serial: str = "") -> str:
+        est = str(est_cod or "").strip()
+        ser = str(serial or "").strip()
+        if ser and ser != "0":
+            return f"{est} (#{ser})" if est and est != "-" else f"#{ser}"
+        return est or "-"
+
     def _aplicar_estilo_nodo_archivo(
         self,
         nodo: QTreeWidgetItem,
@@ -853,6 +869,7 @@ class VentanaAcelRSA(QMainWindow):
         ev_dia: str,
         match_cat: str,
         estado_ins: str = "",
+        serial: str = "",
     ) -> None:
         """Formatea un nodo de archivo en el árbol para que Sismo/Ruido/Pendiente y DIA sean muy notorios."""
         est_norm = est_rev or "Pendiente"
@@ -898,7 +915,7 @@ class VentanaAcelRSA(QMainWindow):
 
         nodo.setText(0, f"{prefijo} {nombre_arch}")
         nodo.setText(1, etiqueta_est)
-        nodo.setText(2, est_cod or "-")
+        nodo.setText(2, self._formatear_estacion_serial(est_cod, serial))
         nodo.setText(3, col3)
 
         fuente = QFont()
@@ -908,6 +925,70 @@ class VentanaAcelRSA(QMainWindow):
             nodo.setForeground(col, fg)
             if col in (0, 1):
                 nodo.setFont(col, fuente)
+
+    def _aplicar_estilo_nodo_archivo_externo(
+        self,
+        nodo: QTreeWidgetItem,
+        nombre_arch: str,
+        est_rev: str,
+        est_cod: str,
+        es_copia_ref: bool,
+        ruta_en_ref: str = "",
+        serial: str = "",
+    ) -> None:
+        """
+        Estilo para archivos FUERA del directorio de referencia (`Acel-Reg todos`):
+        muestra ÚNICAMENTE si es Sismo/Ruido/Pendiente y si es copia o no de un
+        registro en el directorio de referencia (sin estado de catálogo DIA/).
+        """
+        est_norm = est_rev or "Pendiente"
+        if est_norm == "Sismo":
+            prefijo = "[S]"
+            etiqueta_est = "SISMO"
+            fg = QColor("#15803D")
+            bg = QColor("#DCFCE7")
+            negrita = True
+        elif est_norm == "Ruido":
+            prefijo = "[R]"
+            etiqueta_est = "RUIDO"
+            fg = QColor("#475569")
+            bg = QColor("#E2E8F0")
+            negrita = False
+        elif est_norm == "Error":
+            prefijo = "[E]"
+            etiqueta_est = "ERROR"
+            fg = QColor("#B91C1C")
+            bg = QColor("#FEE2E2")
+            negrita = True
+        else:
+            prefijo = "[P]"
+            etiqueta_est = "PENDIENTE"
+            fg = QColor("#B45309")
+            bg = QColor("#FEF3C7")
+            negrita = False
+
+        col3 = "COPIA EN REF" if es_copia_ref else "NUEVO (fuera ref.)"
+        nodo.setText(0, f"{prefijo} {nombre_arch}")
+        nodo.setText(1, etiqueta_est)
+        nodo.setText(2, self._formatear_estacion_serial(est_cod, serial))
+        nodo.setText(3, col3)
+        if es_copia_ref and ruta_en_ref:
+            nodo.setToolTip(3, f"Copia de: {ruta_en_ref}")
+        else:
+            nodo.setToolTip(3, "No existe en el directorio de referencia (Acel-Reg todos).")
+
+        fuente = QFont()
+        fuente.setBold(negrita)
+        for col in range(4):
+            nodo.setBackground(col, bg)
+            nodo.setForeground(col, fg)
+            if col in (0, 1):
+                nodo.setFont(col, fuente)
+
+    def _es_en_referencia(self, ruta: Optional[Path]) -> bool:
+        if ruta is None:
+            return False
+        return es_ruta_en_referencia(ruta, self.carpeta_raiz_lote)
 
     def _actualizar_badges_estado_archivo(self, it: Optional[ItemLoteEVT]) -> None:
         """Actualiza las insignias externas prominentes sobre el gráfico para el .EVT seleccionado."""
@@ -952,7 +1033,25 @@ class VentanaAcelRSA(QMainWindow):
                 "border: 1px solid #F59E0B; border-radius: 5px; padding: 4px 14px; font-size: 10pt;"
             )
 
+        # FUERA del directorio de referencia: mostrar solo si es copia o nuevo (sin estado DIA/)
+        if not self._es_en_referencia(it.ruta):
+            if it.es_copia_en_referencia or (it.sha1 and it.sha1 in self._sha1_en_referencia):
+                ref_txt = Path(it.ruta_en_referencia).name if it.ruta_en_referencia else NOMBRE_CARPETA_REFERENCIA
+                self.lbl_badge_catalogo_dia.setText(f"✔ COPIA EN REFERENCIA ({ref_txt})")
+                self.lbl_badge_catalogo_dia.setStyleSheet(
+                    "background-color: #0F766E; color: white; font-weight: bold; "
+                    "border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
+                )
+            else:
+                self.lbl_badge_catalogo_dia.setText(f"★ NUEVO — NO ESTÁ EN {NOMBRE_CARPETA_REFERENCIA}")
+                self.lbl_badge_catalogo_dia.setStyleSheet(
+                    "background-color: #FEF3C7; color: #92400E; font-weight: bold; "
+                    "border: 1px solid #F59E0B; border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
+                )
+            return
+
         en_dia = (it.en_catalogo_dia == "SI") or (it.estado_insercion_dia == "Insertado")
+        en_cat = (it.en_catalogo_dia or "").strip().upper()
         ev_sis = it.evento_dia_asociado or ""
         if en_dia:
             txt_dia = f"✔ EN CATÁLOGO DIA/: {ev_sis}" if ev_sis else "✔ EN CATÁLOGO DIA/"
@@ -961,11 +1060,23 @@ class VentanaAcelRSA(QMainWindow):
                 "background-color: #1D4ED8; color: white; font-weight: bold; "
                 "border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
             )
-        elif ev_sis:
-            self.lbl_badge_catalogo_dia.setText(f"◷ VINCULADO ({ev_sis}) — SIN INSERTAR")
+        elif en_cat == "CRUZADA":
+            self.lbl_badge_catalogo_dia.setText(f"⚠ ESTACIÓN CRUZADA EN DIA/ ({ev_sis})")
+            self.lbl_badge_catalogo_dia.setStyleSheet(
+                "background-color: #DC2626; color: white; font-weight: bold; "
+                "border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
+            )
+        elif en_cat == "SIN_MARCAR" or ev_sis:
+            self.lbl_badge_catalogo_dia.setText(f"◷ LISTO PARA INSERTAR ({ev_sis})" if ev_sis else "◷ LISTO PARA INSERTAR EN DIA/")
             self.lbl_badge_catalogo_dia.setStyleSheet(
                 "background-color: #DBEAFE; color: #1E40AF; font-weight: bold; "
                 "border: 1px solid #60A5FA; border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
+            )
+        elif en_cat == "RESET_1980":
+            self.lbl_badge_catalogo_dia.setText("⏱ RELOJ 1980 — REQUIERE AJUSTE TEMPORAL")
+            self.lbl_badge_catalogo_dia.setStyleSheet(
+                "background-color: #FEF3C7; color: #92400E; font-weight: bold; "
+                "border: 1px solid #F59E0B; border-radius: 5px; padding: 4px 14px; font-size: 9.5pt;"
             )
         else:
             self.lbl_badge_catalogo_dia.setText("○ SIN VÍNCULO EN CATÁLOGO DIA/")
@@ -978,17 +1089,29 @@ class VentanaAcelRSA(QMainWindow):
         nodo = self.nodos_archivo_por_idx.get(idx)
         if nodo is None:
             return
-        en_dia = (it.en_catalogo_dia == "SI") or (it.estado_insercion_dia == "Insertado")
-        self._aplicar_estilo_nodo_archivo(
-            nodo=nodo,
-            nombre_arch=it.ruta.name,
-            est_rev=it.estado_revision,
-            est_cod=it.estacion_homologada or "-",
-            en_dia=en_dia,
-            ev_dia=it.evento_dia_asociado or "",
-            match_cat=it.match_catalogo or "",
-            estado_ins=it.estado_insercion_dia or "",
-        )
+        if not self._es_en_referencia(it.ruta):
+            self._aplicar_estilo_nodo_archivo_externo(
+                nodo=nodo,
+                nombre_arch=it.ruta.name,
+                est_rev=it.estado_revision,
+                est_cod=it.estacion_homologada or "-",
+                es_copia_ref=it.es_copia_en_referencia or (bool(it.sha1) and it.sha1 in self._sha1_en_referencia),
+                ruta_en_ref=it.ruta_en_referencia,
+                serial=it.numero_serie,
+            )
+        else:
+            en_dia = (it.en_catalogo_dia == "SI") or (it.estado_insercion_dia == "Insertado")
+            self._aplicar_estilo_nodo_archivo(
+                nodo=nodo,
+                nombre_arch=it.ruta.name,
+                est_rev=it.estado_revision,
+                est_cod=it.estacion_homologada or "-",
+                en_dia=en_dia,
+                ev_dia=it.evento_dia_asociado or "",
+                match_cat=it.match_catalogo or "",
+                estado_ins=it.estado_insercion_dia or "",
+                serial=it.numero_serie,
+            )
         if idx == self.indice_actual:
             self._actualizar_badges_estado_archivo(it)
 
@@ -1007,6 +1130,8 @@ class VentanaAcelRSA(QMainWindow):
             cl = self._clave_ruta(it.ruta)
             self._mapa_maestro_por_ruta[cl] = it
             self._indice_por_ruta[cl] = idx
+            if not self._es_en_referencia(it.ruta):
+                continue
             dp = 1 if it.estado_revision == "Pendiente" else 0
             ds = 1 if it.estado_revision == "Sismo" else 0
             dr = 1 if it.estado_revision == "Ruido" else 0
@@ -1027,6 +1152,46 @@ class VentanaAcelRSA(QMainWindow):
                 if padre == carp:
                     break
                 carp = padre
+
+        self._reconstruir_conteos_externos()
+
+    def _reconstruir_conteos_externos(self) -> None:
+        """Calcula en O(N) conteos `[pend, sismo, ruido, copias_en_ref, nuevos]` para carpetas fuera de referencia."""
+        self._conteos_externos_por_carpeta.clear()
+        clave_raiz = self._clave_ruta(self.carpeta_raiz_lote) if self.carpeta_raiz_lote else ""
+        for cl, info in self._mapa_externos_por_ruta.items():
+            est = info.get("estado_revision") or "Pendiente"
+            dp = 1 if est == "Pendiente" else 0
+            ds = 1 if est == "Sismo" else 0
+            dr = 1 if est == "Ruido" else 0
+            es_cop = info.get("en_referencia") == "SI"
+            dcop = 1 if es_cop else 0
+            dnue = 0 if es_cop else 1
+            carp = os.path.dirname(cl)
+            while carp:
+                c = self._conteos_externos_por_carpeta.get(carp)
+                if c is None:
+                    self._conteos_externos_por_carpeta[carp] = [dp, ds, dr, dcop, dnue]
+                else:
+                    c[0] += dp
+                    c[1] += ds
+                    c[2] += dr
+                    c[3] += dcop
+                    c[4] += dnue
+                if clave_raiz and carp == clave_raiz:
+                    break
+                padre = os.path.dirname(carp)
+                if padre == carp:
+                    break
+                carp = padre
+
+    def _contar_estados_externos_carpeta(self, carpeta: Path) -> Tuple[int, int, int, int, int]:
+        """Devuelve `(pend, sismo, ruido, copias_en_ref, nuevos)` en O(1) para carpetas fuera de referencia."""
+        c_cl = self._clave_ruta(carpeta)
+        c = self._conteos_externos_por_carpeta.get(c_cl)
+        if c is not None:
+            return c[0], c[1], c[2], c[3], c[4]
+        return 0, 0, 0, 0, 0
 
     def _contar_estados_carpeta(self, carpeta: Path) -> Tuple[int, int, int, int]:
         """Devuelve `(pend, sismo, ruido, en_dia)` en O(1) desde el caché en memoria (o CSV local si no indexada)."""
@@ -1065,16 +1230,26 @@ class VentanaAcelRSA(QMainWindow):
             objetivos = list(self.nodos_carpeta_por_ruta.items())
 
         for carpeta, nodo in objetivos:
-            p, s, r, d = self._contar_estados_carpeta(carpeta)
-            if (p + s + r) > 0:
-                nodo.setText(1, f"S:{s} R:{r} P:{p}")
+            if self._es_en_referencia(carpeta) or (
+                self.carpeta_raiz_lote is not None and self._clave_ruta(carpeta) == self._clave_ruta(self.carpeta_raiz_lote)
+            ):
+                p, s, r, d = self._contar_estados_carpeta(carpeta)
+                if (p + s + r) > 0:
+                    nodo.setText(1, f"S:{s} R:{r} P:{p}")
+                else:
+                    nodo.setText(1, "Carpeta")
+                if d > 0:
+                    nodo.setText(3, f"DIA:{d}")
+                elif nodo.text(3) == "":
+                    if (carpeta / NOMBRE_LOG_CARPETA).is_file():
+                        nodo.setText(3, "CSV OK")
             else:
-                nodo.setText(1, "Carpeta")
-            if d > 0:
-                nodo.setText(3, f"DIA:{d}")
-            elif nodo.text(3) == "":
-                if (carpeta / NOMBRE_LOG_CARPETA).is_file():
-                    nodo.setText(3, "CSV OK")
+                ep, es, er, ecop, enue = self._contar_estados_externos_carpeta(carpeta)
+                if (ep + es + er) > 0:
+                    nodo.setText(1, f"S:{es} R:{er} P:{ep}")
+                else:
+                    nodo.setText(1, "Carpeta")
+                nodo.setText(3, f"Copias:{ecop} · Nuevos:{enue}" if (ecop + enue) > 0 else "")
 
     def _aplicar_filtro_tabla(self) -> None:
         filtro = self.cmb_filtro_estado.currentText()
@@ -1182,9 +1357,8 @@ class VentanaAcelRSA(QMainWindow):
         self.carpeta_raiz_lote = raiz_res
         self.carpeta_seleccionada_explorador = raiz_res
 
-        # Cargar índice maestro compacto en memoria si existe (<0.2 s, sin syscalls por fila)
-        if (raiz_res / NOMBRE_INDICE_MAESTRO).is_file():
-            self.items_lote = cargar_indice_maestro(raiz_res)
+        # Cargar reporte aislado de referencia (`Acel-Reg todos`) + cruce liviano de externos
+        self.items_lote, self._mapa_externos_por_ruta, self._sha1_en_referencia = cargar_referencia_y_externos(raiz_res)
         self._reconstruir_indices_memoria()
 
         fuente_dir = QFont()
@@ -1220,12 +1394,22 @@ class VentanaAcelRSA(QMainWindow):
                 if p.name.lower() in CARPETAS_EXCLUIDAS_ACEL or p.name.startswith("."):
                     continue
                 p_res = p.resolve()
-                tiene_csv = (p_res / NOMBRE_LOG_CARPETA).is_file()
-                cp, cs, cr, cd = self._contar_estados_carpeta(p_res)
-                col1_dir = f"S:{cs} R:{cr} P:{cp}" if (cp + cs + cr) > 0 else "Carpeta"
-                col3_dir = f"DIA:{cd}" + (" · CSV" if tiene_csv else "") if cd > 0 else ("CSV OK" if tiene_csv else "")
-                nodo_dir = QTreeWidgetItem(nodo_padre, [p.name, col1_dir, "", col3_dir])
+                en_ref_dir = self._es_en_referencia(p_res)
+                if en_ref_dir:
+                    tiene_csv = (p_res / NOMBRE_LOG_CARPETA).is_file()
+                    cp, cs, cr, cd = self._contar_estados_carpeta(p_res)
+                    col1_dir = f"S:{cs} R:{cr} P:{cp}" if (cp + cs + cr) > 0 else "Carpeta"
+                    col3_dir = f"DIA:{cd}" + (" · CSV" if tiene_csv else "") if cd > 0 else ("CSV OK" if tiene_csv else "")
+                    etq_dir = f"{p.name} [REFERENCIA]" if p.name.lower() == NOMBRE_CARPETA_REFERENCIA.lower() else p.name
+                else:
+                    ep, es, er, ecop, enue = self._contar_estados_externos_carpeta(p_res)
+                    col1_dir = f"S:{es} R:{er} P:{ep}" if (ep + es + er) > 0 else "Carpeta"
+                    col3_dir = f"Copias:{ecop} · Nuevos:{enue}" if (ecop + enue) > 0 else ""
+                    etq_dir = p.name
+                nodo_dir = QTreeWidgetItem(nodo_padre, [etq_dir, col1_dir, "", col3_dir])
                 nodo_dir.setFont(0, fuente_dir)
+                if en_ref_dir and p.name.lower() == NOMBRE_CARPETA_REFERENCIA.lower():
+                    nodo_dir.setForeground(0, QColor("#1D4ED8"))
                 nodo_dir.setData(0, Qt.UserRole, ("dir", p_res))
                 self.nodos_carpeta_por_ruta[p_res] = nodo_dir
                 # Placeholder lazy: evita recorrer recursivamente todo el disco al abrir
@@ -1233,35 +1417,67 @@ class VentanaAcelRSA(QMainWindow):
                 ph.setData(0, Qt.UserRole, "__PLACEHOLDER__")
             elif p.is_file() and p.suffix.lower() in (".evt", ".mseed"):
                 p_res = p.resolve()
-                it = self._mapa_maestro_por_ruta.get(self._clave_ruta(p_res))
-                if it is not None:
-                    est_rev = it.estado_revision
-                    est_cod = it.estacion_homologada or "-"
-                    en_dia = (it.en_catalogo_dia == "SI") or (it.estado_insercion_dia == "Insertado")
-                    ev_dia = it.evento_dia_asociado or ""
-                    match_cat = it.match_catalogo or ""
-                    est_ins = it.estado_insercion_dia or ""
-                else:
-                    fila = log_local.get(p.name, {})
-                    est_rev = fila.get("estado_revision") or "Pendiente"
-                    est_cod = fila.get("estacion") or sugerir_estacion_desde_ruta(p_res) or "-"
-                    est_ins = fila.get("estado_insercion_dia", "")
-                    en_dia = est_ins == "Insertado"
-                    ev_dia = fila.get("evento_dia_asociado", "")
-                    match_cat = fila.get("match_catalogo") or ""
-
+                cl_p = self._clave_ruta(p_res)
+                en_ref_arch = self._es_en_referencia(p_res)
                 nodo_arch = QTreeWidgetItem(nodo_padre, [p.name, "", "", ""])
                 nodo_arch.setData(0, Qt.UserRole, ("file", p_res))
-                self._aplicar_estilo_nodo_archivo(
-                    nodo=nodo_arch,
-                    nombre_arch=p.name,
-                    est_rev=est_rev,
-                    est_cod=est_cod,
-                    en_dia=en_dia,
-                    ev_dia=ev_dia,
-                    match_cat=match_cat,
-                    estado_ins=est_ins,
-                )
+
+                if en_ref_arch:
+                    it = self._mapa_maestro_por_ruta.get(cl_p)
+                    if it is not None:
+                        est_rev = it.estado_revision
+                        est_cod = it.estacion_homologada or "-"
+                        ser_cod = it.numero_serie or ""
+                        en_dia = (it.en_catalogo_dia == "SI") or (it.estado_insercion_dia == "Insertado")
+                        ev_dia = it.evento_dia_asociado or ""
+                        match_cat = it.match_catalogo or ""
+                        est_ins = it.estado_insercion_dia or ""
+                    else:
+                        fila = log_local.get(p.name, {})
+                        est_rev = fila.get("estado_revision") or "Pendiente"
+                        est_cod = fila.get("estacion") or sugerir_estacion_desde_ruta(p_res) or "-"
+                        ser_cod = (fila.get("serial") or "").strip()
+                        est_ins = fila.get("estado_insercion_dia", "")
+                        en_dia = est_ins == "Insertado"
+                        ev_dia = fila.get("evento_dia_asociado", "")
+                        match_cat = fila.get("match_catalogo") or ""
+
+                    self._aplicar_estilo_nodo_archivo(
+                        nodo=nodo_arch,
+                        nombre_arch=p.name,
+                        est_rev=est_rev,
+                        est_cod=est_cod,
+                        en_dia=en_dia,
+                        ev_dia=ev_dia,
+                        match_cat=match_cat,
+                        estado_ins=est_ins,
+                        serial=ser_cod,
+                    )
+                else:
+                    ext = self._mapa_externos_por_ruta.get(cl_p)
+                    if ext is not None:
+                        est_rev = ext.get("estado_revision") or "Pendiente"
+                        est_cod = ext.get("estacion") or sugerir_estacion_desde_ruta(p_res) or "-"
+                        ser_cod = ext.get("serial") or ""
+                        es_copia_ref = ext.get("en_referencia") == "SI"
+                        ruta_en_ref = ext.get("ruta_en_referencia") or ""
+                    else:
+                        fila = log_local.get(p.name, {})
+                        est_rev = fila.get("estado_revision") or "Pendiente"
+                        est_cod = fila.get("estacion") or sugerir_estacion_desde_ruta(p_res) or "-"
+                        ser_cod = (fila.get("serial") or "").strip()
+                        sha_loc = (fila.get("sha1") or "").strip()
+                        es_copia_ref = bool(sha_loc and sha_loc in self._sha1_en_referencia)
+                        ruta_en_ref = ""
+                    self._aplicar_estilo_nodo_archivo_externo(
+                        nodo=nodo_arch,
+                        nombre_arch=p.name,
+                        est_rev=est_rev,
+                        est_cod=est_cod,
+                        es_copia_ref=es_copia_ref,
+                        ruta_en_ref=ruta_en_ref,
+                        serial=ser_cod,
+                    )
 
     def _al_expandir_carpeta_explorador(self, nodo: QTreeWidgetItem) -> None:
         """Carga los hijos reales de una subcarpeta solo cuando el usuario la expande."""
@@ -1280,21 +1496,44 @@ class VentanaAcelRSA(QMainWindow):
             return idx_ex
 
         log_prev = cargar_log_carpeta(ruta_arch.parent).get(ruta_arch.name, {})
-        est_cod = normalizar_codigo_estacion_evt(log_prev.get("estacion", "")) or sugerir_estacion_desde_ruta(ruta_arch)
-        it_nuevo = ItemLoteEVT(
-            ruta=ruta_arch,
-            sha1=log_prev.get("sha1", ""),
-            tamano_bytes=ruta_arch.stat().st_size if ruta_arch.is_file() else 0,
-            estacion_sugerida=sugerir_estacion_desde_ruta(ruta_arch),
-            estacion_homologada=est_cod,
-            estado_revision=log_prev.get("estado_revision") or "Pendiente",
-            fecha_revision=log_prev.get("fecha_revision", ""),
-            estado_insercion_dia=log_prev.get("estado_insercion_dia", ""),
-            en_catalogo_dia="SI" if log_prev.get("estado_insercion_dia") == "Insertado" else "",
-            evento_dia_asociado=log_prev.get("evento_dia_asociado", ""),
-            ruta_mseed_dia=log_prev.get("ruta_mseed_dia", ""),
-            encoding_mseed=log_prev.get("encoding_mseed", ""),
-        )
+        ext_info = self._mapa_externos_por_ruta.get(cl)
+        en_ref = self._es_en_referencia(ruta_arch)
+        if not en_ref and ext_info is not None:
+            est_cod = ext_info.get("estacion") or sugerir_estacion_desde_ruta(ruta_arch)
+            sha_val = ext_info.get("sha1") or log_prev.get("sha1", "")
+            est_rev_val = ext_info.get("estado_revision") or log_prev.get("estado_revision") or "Pendiente"
+            es_cop_ref = ext_info.get("en_referencia") == "SI"
+            ruta_en_ref = ext_info.get("ruta_en_referencia") or ""
+            it_nuevo = ItemLoteEVT(
+                ruta=ruta_arch,
+                sha1=sha_val,
+                tamano_bytes=ruta_arch.stat().st_size if ruta_arch.is_file() else 0,
+                estacion_sugerida=sugerir_estacion_desde_ruta(ruta_arch),
+                estacion_homologada=est_cod,
+                numero_serie=ext_info.get("serial") or log_prev.get("serial", ""),
+                estado_revision=est_rev_val,
+                fecha_revision=log_prev.get("fecha_revision", ""),
+                es_copia_en_referencia=es_cop_ref,
+                ruta_en_referencia=ruta_en_ref,
+            )
+        else:
+            est_cod = normalizar_codigo_estacion_evt(log_prev.get("estacion", "")) or sugerir_estacion_desde_ruta(ruta_arch)
+            sha_val = log_prev.get("sha1", "")
+            it_nuevo = ItemLoteEVT(
+                ruta=ruta_arch,
+                sha1=sha_val,
+                tamano_bytes=ruta_arch.stat().st_size if ruta_arch.is_file() else 0,
+                estacion_sugerida=sugerir_estacion_desde_ruta(ruta_arch),
+                estacion_homologada=est_cod,
+                estado_revision=log_prev.get("estado_revision") or "Pendiente",
+                fecha_revision=log_prev.get("fecha_revision", ""),
+                estado_insercion_dia=log_prev.get("estado_insercion_dia", "") if en_ref else "",
+                en_catalogo_dia=("SI" if log_prev.get("estado_insercion_dia") == "Insertado" else "") if en_ref else "",
+                evento_dia_asociado=log_prev.get("evento_dia_asociado", "") if en_ref else "",
+                ruta_mseed_dia=log_prev.get("ruta_mseed_dia", "") if en_ref else "",
+                encoding_mseed=log_prev.get("encoding_mseed", ""),
+                es_copia_en_referencia=(not en_ref) and bool(sha_val and sha_val in self._sha1_en_referencia),
+            )
         self.items_lote.append(it_nuevo)
         idx = len(self.items_lote) - 1
         self._mapa_maestro_por_ruta[cl] = it_nuevo
@@ -1305,20 +1544,17 @@ class VentanaAcelRSA(QMainWindow):
     def _actualizar_estado_botones_por_seleccion(self, es_archivo: bool, ruta_sel: Optional[Path]) -> None:
         """
         Habilita y deshabilita automáticamente las acciones según lo marcado en el explorador:
-        - Carpeta seleccionada -> habilita acciones de lote/índice/DIA y deshabilita acciones individuales.
-        - Archivo .EVT seleccionado -> habilita acciones de análisis/clasificación/inserción individual
-          y deshabilita acciones exclusivas de lote.
+        - Las acciones de catálogo DIA/ solo se habilitan dentro del directorio de referencia
+          (`Acel-Reg todos`). Fuera de él, solo se permite visualizar y clasificar Sismo/Ruido.
         """
         hay_sel = ruta_sel is not None
         es_carpeta = hay_sel and (not es_archivo)
+        en_ref = self._es_en_referencia(ruta_sel) if hay_sel else False
 
-        # Acciones exclusivas de archivo individual
+        # Acciones exclusivas de archivo individual (análisis y clasificación)
         for w in (
             self.btn_marcar_sismo,
             self.btn_marcar_ruido,
-            self.btn_insertar_actual_dia,
-            self.btn_comparar_evento_dia,
-            self.cmb_estacion_ref_dia,
             self.btn_exportar_series,
             self.btn_exportar_espectro,
             self.btn_exportar_at2,
@@ -1329,16 +1565,21 @@ class VentanaAcelRSA(QMainWindow):
         for act in self._acciones_solo_archivo:
             act.setEnabled(es_archivo)
 
-        # Acciones exclusivas de carpeta / lote
-        for w in (
-            self.btn_insertar_lote_dia,
-            self.btn_exportar_resumen_csv,
-        ):
-            w.setEnabled(es_carpeta)
+        # Acciones de estructura de datos DIA/ (EXCLUSIVAS del directorio de referencia)
+        permite_dia_arch = es_archivo and en_ref
+        permite_dia_carp = es_carpeta and en_ref
+        tip_solo_ref = f"Disponible solo dentro del directorio de referencia '{NOMBRE_CARPETA_REFERENCIA}'."
+        for w in (self.btn_insertar_actual_dia, self.btn_comparar_evento_dia, self.cmb_estacion_ref_dia):
+            w.setEnabled(permite_dia_arch)
+            w.setToolTip("" if en_ref or not hay_sel else tip_solo_ref)
 
-        # Acciones válidas cuando hay carpeta seleccionada (o raíz válida)
+        self.btn_insertar_lote_dia.setEnabled(permite_dia_carp)
+        self.btn_insertar_lote_dia.setToolTip("" if en_ref or not hay_sel else tip_solo_ref)
+        self.btn_exportar_resumen_csv.setEnabled(es_carpeta)
+
         self.btn_actualizar_indice.setEnabled(hay_sel)
-        self.btn_verificar_dia.setEnabled(hay_sel)
+        self.btn_verificar_dia.setEnabled(hay_sel and en_ref)
+        self.btn_verificar_dia.setToolTip("" if en_ref or not hay_sel else tip_solo_ref)
         nom_sel = ruta_sel.name if ruta_sel else ""
         if es_archivo:
             self.btn_verificar_dia.setText(f"1. Relacionar {nom_sel} con DIA/" if nom_sel else "1. Relacionar EVT con DIA/")
@@ -1349,40 +1590,66 @@ class VentanaAcelRSA(QMainWindow):
             self.btn_verificar_dia.setText(f"1. Relacionar '{nom_sel}' con DIA/" if nom_sel else "1. Relacionar carpeta con DIA/")
             self.btn_insertar_lote_dia.setText(f"3. Insertar '{nom_sel}' (Sismos)" if nom_sel else "3. Insertar Carpeta (Sismos)")
             if hasattr(self, "chk_vincular_solo_sismos"):
-                self.chk_vincular_solo_sismos.setEnabled(hay_sel)
+                self.chk_vincular_solo_sismos.setEnabled(hay_sel and en_ref)
         self.btn_exportar_mseed.setEnabled(hay_sel)
         self.btn_exportar_mseed.setText("Exportar MiniSEED" if es_archivo else "MiniSEED (Sismos carpeta)")
         self.btn_abrir_dir_evt_explorador.setEnabled(hay_sel)
 
     def _mostrar_resumen_carpeta_en_visor(self, carpeta: Path) -> None:
         """Muestra en los badges y el banner del visor derecho el resumen de la carpeta marcada."""
-        n_p, n_s, n_r, n_d = self._contar_estados_carpeta(carpeta)
-        tot = n_p + n_s + n_r
-        if hasattr(self, "lbl_badge_clasificacion") and hasattr(self, "lbl_badge_catalogo_dia"):
-            self.lbl_badge_clasificacion.setText(
-                f"CARPETA: {carpeta.name}  |  Sismos: {n_s} · Ruido: {n_r} · Pend: {n_p}"
-            )
-            self.lbl_badge_clasificacion.setStyleSheet(
-                "background-color: #DBEAFE; color: #1E3A8A; font-weight: bold; "
-                "border: 1px solid #93C5FD; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
-            )
-            self.lbl_badge_catalogo_dia.setText(f"EN CATÁLOGO DIA/: {n_d} / {tot}")
-            if n_d > 0:
-                self.lbl_badge_catalogo_dia.setStyleSheet(
-                    "background-color: #D1FAE5; color: #065F46; font-weight: bold; "
-                    "border: 1px solid #34D399; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
+        es_raiz = self.carpeta_raiz_lote is not None and self._clave_ruta(carpeta) == self._clave_ruta(self.carpeta_raiz_lote)
+        if self._es_en_referencia(carpeta) or es_raiz:
+            n_p, n_s, n_r, n_d = self._contar_estados_carpeta(carpeta)
+            tot = n_p + n_s + n_r
+            etq_carp = f"{NOMBRE_CARPETA_REFERENCIA} (REFERENCIA)" if es_raiz else carpeta.name
+            if hasattr(self, "lbl_badge_clasificacion") and hasattr(self, "lbl_badge_catalogo_dia"):
+                self.lbl_badge_clasificacion.setText(
+                    f"REFERENCIA: {etq_carp}  |  Sismos: {n_s} · Ruido: {n_r} · Pend: {n_p}"
                 )
-            else:
-                self.lbl_badge_catalogo_dia.setStyleSheet(
-                    "background-color: #F1F5F9; color: #475569; font-weight: bold; "
+                self.lbl_badge_clasificacion.setStyleSheet(
+                    "background-color: #DBEAFE; color: #1E3A8A; font-weight: bold; "
+                    "border: 1px solid #93C5FD; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
+                )
+                self.lbl_badge_catalogo_dia.setText(f"EN CATÁLOGO DIA/: {n_d} / {tot}")
+                if n_d > 0:
+                    self.lbl_badge_catalogo_dia.setStyleSheet(
+                        "background-color: #D1FAE5; color: #065F46; font-weight: bold; "
+                        "border: 1px solid #34D399; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
+                    )
+                else:
+                    self.lbl_badge_catalogo_dia.setStyleSheet(
+                        "background-color: #F1F5F9; color: #475569; font-weight: bold; "
+                        "border: 1px solid #CBD5E1; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
+                    )
+            self.lbl_banner_evento.setText(
+                f"CARPETA DE REFERENCIA SELECCIONADA: {carpeta}\n"
+                f"Referencia ({NOMBRE_CARPETA_REFERENCIA}): {tot} EVT  |  "
+                f"Sismos: {n_s}  |  Ruido: {n_r}  |  Pendientes: {n_p}  |  En catálogo DIA/: {n_d}\n"
+                f"Solo el directorio '{NOMBRE_CARPETA_REFERENCIA}' muestra y vincula información con la estructura DIA/."
+            )
+        else:
+            ep, es, er, ecop, enue = self._contar_estados_externos_carpeta(carpeta)
+            tot_ext = ep + es + er
+            if hasattr(self, "lbl_badge_clasificacion") and hasattr(self, "lbl_badge_catalogo_dia"):
+                self.lbl_badge_clasificacion.setText(
+                    f"EXTERNO ({carpeta.name})  |  Sismos: {es} · Ruido: {er} · Pend: {ep}"
+                )
+                self.lbl_badge_clasificacion.setStyleSheet(
+                    "background-color: #F1F5F9; color: #334155; font-weight: bold; "
                     "border: 1px solid #CBD5E1; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
                 )
-        self.lbl_banner_evento.setText(
-            f"CARPETA SELECCIONADA: {carpeta}\n"
-            f"En índice bajo esta carpeta: {tot} EVT únicos  |  "
-            f"Sismos: {n_s}  |  Ruido: {n_r}  |  Pendientes: {n_p}  |  En catálogo DIA/: {n_d}\n"
-            f"Use 'Vincular Carpeta con DIA/' para cruzar esta carpeta con el catálogo, o seleccione un archivo .EVT."
-        )
+                self.lbl_badge_catalogo_dia.setText(
+                    f"CRUCE REF ({NOMBRE_CARPETA_REFERENCIA}): {ecop} copias · {enue} nuevos"
+                )
+                self.lbl_badge_catalogo_dia.setStyleSheet(
+                    "background-color: #FEF3C7; color: #92400E; font-weight: bold; "
+                    "border: 1px solid #F59E0B; border-radius: 5px; padding: 4px 12px; font-size: 9.5pt;"
+                )
+            self.lbl_banner_evento.setText(
+                f"CARPETA EXTERNA (FUERA DE REFERENCIA): {carpeta}\n"
+                f"Total archivos: {tot_ext}  |  Sismos: {es}  |  Ruido: {er}  |  Pendientes: {ep}\n"
+                f"Cruce contra '{NOMBRE_CARPETA_REFERENCIA}': {ecop} copias ya en referencia  |  {enue} registros nuevos (no están en referencia)."
+            )
         self.figura.clear()
         self.canvas.draw()
 
@@ -1432,7 +1699,30 @@ class VentanaAcelRSA(QMainWindow):
         except Exception as exc:
             aviso_log = f" (aviso log: {exc})"
 
-        self._actualizar_delta_conteos_carpeta(it.ruta.parent, est_anterior, estado)
+        if self._es_en_referencia(it.ruta):
+            self._actualizar_delta_conteos_carpeta(it.ruta.parent, est_anterior, estado)
+        else:
+            cl_ext = self._clave_ruta(it.ruta)
+            if cl_ext in self._mapa_externos_por_ruta:
+                self._mapa_externos_por_ruta[cl_ext]["estado_revision"] = estado
+            dp = (1 if estado == "Pendiente" else 0) - (1 if est_anterior == "Pendiente" else 0)
+            ds = (1 if estado == "Sismo" else 0) - (1 if est_anterior == "Sismo" else 0)
+            dr = (1 if estado == "Ruido" else 0) - (1 if est_anterior == "Ruido" else 0)
+            if dp != 0 or ds != 0 or dr != 0:
+                clave_raiz = self._clave_ruta(self.carpeta_raiz_lote) if self.carpeta_raiz_lote else ""
+                carp = self._clave_ruta(it.ruta.parent)
+                while carp:
+                    c = self._conteos_externos_por_carpeta.get(carp)
+                    if c is not None:
+                        c[0] = max(0, c[0] + dp)
+                        c[1] = max(0, c[1] + ds)
+                        c[2] = max(0, c[2] + dr)
+                    if clave_raiz and carp == clave_raiz:
+                        break
+                    padre = os.path.dirname(carp)
+                    if padre == carp:
+                        break
+                    carp = padre
         self._refrescar_fila_tabla(self.indice_actual, it)
         self._refrescar_resumenes_carpetas(solo_carpeta=it.ruta.parent)
         self._actualizar_barra_progreso()
@@ -1728,10 +2018,24 @@ class VentanaAcelRSA(QMainWindow):
             return
         it = self.items_lote[self.indice_actual] if 0 <= self.indice_actual < len(self.items_lote) else None
         est = it.estacion_homologada if it else "-"
+        ser = (it.numero_serie if it and it.numero_serie else "") or (
+            str(self.registro_evt.numero_serie) if (self.registro_evt is not None and self.registro_evt.numero_serie) else "-"
+        )
         clasif = (it.estado_revision if it else "Pendiente").upper()
         fecha = it.fecha_inicio.strftime("%Y-%m-%d %H:%M:%S") if (it and it.fecha_inicio) else "-"
-        match = it.match_catalogo if (it and it.match_catalogo) else "Sin catálogo"
-        linea1 = f"[{clasif}] Est: {est} | Archivo: {self.ruta_actual.name if self.ruta_actual else '-'} | Inicio: {fecha} | Catálogo: {match}"
+        fecha_desc = ""
+        if self.ruta_actual is not None:
+            for parte in reversed(self.ruta_actual.parts[:-1]):
+                if len(parte) == 8 and parte.isdigit() and parte.startswith(("19", "20")):
+                    fecha_desc = parte
+                    break
+        desc_txt = f" | Descarga: {fecha_desc}" if fecha_desc else ""
+        if it is not None and not self._es_en_referencia(it.ruta):
+            cruce_txt = "COPIA EN REF" if (it.es_copia_en_referencia or (it.sha1 and it.sha1 in self._sha1_en_referencia)) else "NUEVO (fuera ref.)"
+            linea1 = f"[{clasif}] Serial: #{ser} | Est: {est} | Archivo: {self.ruta_actual.name if self.ruta_actual else '-'}{desc_txt} | Equipo: {fecha} | Ref: {cruce_txt}"
+        else:
+            match = it.match_catalogo if (it and it.match_catalogo) else "Sin catálogo"
+            linea1 = f"[{clasif}] Serial: #{ser} | Est: {est} | Archivo: {self.ruta_actual.name if self.ruta_actual else '-'}{desc_txt} | Equipo: {fecha} | Catálogo: {match}"
         sa_txt = f" | Sa_max: {er.sa_max:.3f} (T={er.periodo_sa_max_s:.2f} s)" if er is not None else ""
         linea2 = (
             f"PGA: {m.pga:.3f} {m.unidad_acel} | PGV: {m.pgv:.3f} {m.unidad_vel} | "

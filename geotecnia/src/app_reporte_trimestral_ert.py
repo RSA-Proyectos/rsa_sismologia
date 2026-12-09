@@ -39,8 +39,15 @@ from generador_informe_trimestral_ert import generar_informe_trimestral_pdf
 from gestor_campanas_ert import (
     cargar_campana_reporte,
     generar_paquete_para_agente,
+    obtener_ruta_campanas,
+    obtener_ruta_informes,
     parsear_respuesta_agente,
 )
+
+RUTA_CAMPANAS = obtener_ruta_campanas()
+RUTA_INFORMES = obtener_ruta_informes()
+RUTA_CAMPANAS = obtener_ruta_campanas()
+RUTA_INFORMES = obtener_ruta_informes()
 
 
 class VentanaReporteTrimestralERT(QMainWindow):

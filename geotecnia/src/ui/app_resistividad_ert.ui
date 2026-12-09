@@ -489,11 +489,21 @@
                 <string>📦 Guardar Campaña</string>
                </property>
                <property name="toolTip">
-                <string>Guarda el paquete de campaña (campana.json + gráficos + .xyz + estadísticas por capas) para usarlo en el Módulo de Reporte Trimestral</string>
+                <string>Guarda el paquete de campaña (campana.json + gráficos + .xyz + PDF individual + estadísticas por capas) en la carpeta configurada</string>
                </property>
               </widget>
              </item>
             </layout>
+           </item>
+           <item>
+            <widget class="QPushButton" name="btn_configurar_rutas">
+             <property name="text">
+              <string>⚙ Configurar Carpetas de Salida / Trabajo...</string>
+             </property>
+             <property name="toolTip">
+              <string>Define las carpetas por defecto para mediciones (.dat), campañas guardadas e informes trimestrales (se conserva en memoria entre sesiones)</string>
+             </property>
+            </widget>
            </item>
           </layout>
          </widget>
@@ -1052,6 +1062,8 @@
     </property>
     <addaction name="accion_abrir_timelapse"/>
     <addaction name="accion_abrir_reporte_trimestral"/>
+    <addaction name="separator"/>
+    <addaction name="accion_configurar_rutas"/>
    </widget>
    <addaction name="menu_modulos"/>
   </widget>
@@ -1064,6 +1076,11 @@
   <action name="accion_abrir_reporte_trimestral">
    <property name="text">
     <string>Abrir Módulo de Reporte Trimestral / Acumulado (Agente + PDF RSA)...</string>
+   </property>
+  </action>
+  <action name="accion_configurar_rutas">
+   <property name="text">
+    <string>Configurar Carpetas de Trabajo / Salida...</string>
    </property>
   </action>
  </widget>

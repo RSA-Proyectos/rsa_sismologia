@@ -37,7 +37,7 @@ from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as Navigatio
 
 from obspy import read, UTCDateTime
 from PyQt5.QtWidgets import QMessageBox, QFileDialog
-from PyQt5 import uic, QtWidgets
+from PyQt5 import uic, QtCore, QtWidgets
 from PyQt5.QtCore import QDate
 
 from metodos_gestion import obtener_directorios, obtencion_hora
@@ -53,16 +53,20 @@ Ui_MainWindow, QtBassClass = uic.loadUiType(qtCreatorFile)
 
 
 class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
+    cerrado = QtCore.pyqtSignal()
 
-    def __init__(self):
-        super().__init__()
-        QtWidgets.QMainWindow.__init__(self)
-        Ui_MainWindow.__init__(self)
+    def __init__(self, directorio_trabajo=None, fecha_inicial=None, modo_integrado=False, parent=None):
+        super().__init__(parent)
         self.setupUi(self)
         self.setWindowTitle("CAUDALES — Monitoreo de Filtraciones e Instrumentación")
-        
+        self._modo_integrado = bool(modo_integrado)
+        self._cerro_emitido = False
+
         # === Variables internas y memoria ===
-        self.directorio_trabajo = "G:/Mi unidad/DIA/"
+        dir_base = str(directorio_trabajo).strip() if directorio_trabajo else "G:/Mi unidad/DIA/"
+        if dir_base and not dir_base.endswith(("/", "\\")):
+            dir_base = dir_base + "/"
+        self.directorio_trabajo = dir_base
         self.stream = None
         self.archivo = ""
         self.archivo_mseed = ""
@@ -87,7 +91,7 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         
         self.combo_traza.setMinimumWidth(180)
         self.combo_traza.currentIndexChanged.connect(lambda: self.desplegar_grafico(silencioso=True))
-        self.Lbl_directorio.setText("Directorio de trabajo: G:/Mi unidad/DIA/")
+        self.Lbl_directorio.setText(f"Directorio de trabajo: {self.directorio_trabajo}")
 
         # === Formulario de configuración y eventos ===
         self.boton_directorio.clicked.connect(self.seleccionar_directorio_trabajo)
@@ -105,9 +109,17 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
         
         # Cargar base de datos de caudales y posicionarse automáticamente en la última marca
         self.cargar_caudales_y_posicionar_inicio()
-        
-        # Iniciar ventana maximizada
-        self.showMaximized()
+
+        # Si viene integrado desde programa_integrado.py con fecha activa, enfocar ese día
+        if fecha_inicial is not None:
+            try:
+                self.selector_fecha_grafico.setDate(fecha_inicial)
+            except Exception:
+                pass
+
+        # Iniciar ventana maximizada solo en modo independiente
+        if not self._modo_integrado:
+            self.showMaximized()
 
     def ordenar_caudales(self):
         """Ordena self.caudales cronológicamente por la fecha y hora del evento .sis."""
@@ -1577,6 +1589,9 @@ class Caudales(QtWidgets.QMainWindow, Ui_MainWindow):
                 print("[INFO] caudales.csv guardado correctamente al cerrar.")
         except Exception as e:
             print(f"[ERROR] No se pudo guardar caudales.csv al cerrar: {e}")
+        if not getattr(self, "_cerro_emitido", False):
+            self._cerro_emitido = True
+            self.cerrado.emit()
         event.accept()
 
     def abrir_dialogo_exportar_grafico(self):

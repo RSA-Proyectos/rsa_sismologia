@@ -27,7 +27,66 @@ from inversor_ert import ParametrosInversionERT, ResultadoInversionERT
 
 RUTA_SRC = Path(__file__).resolve().parent
 RUTA_GEOTECNIA = RUTA_SRC.parent
-RUTA_CAMPANAS_DEFAULT = RUTA_GEOTECNIA / "datos" / "resistividad" / "campanas"
+RUTA_CONFIG_RUTAS_ERT = RUTA_GEOTECNIA / "config_rutas_ert.json"
+RUTA_TRABAJO_GEOELECTRICA = Path(r"E:\Mi unidad\Convenio ELECAUSTRO\geoelectrica\reportes")
+if RUTA_TRABAJO_GEOELECTRICA.is_dir():
+    RUTA_CAMPANAS_DEFAULT = RUTA_TRABAJO_GEOELECTRICA / "campanas"
+    RUTA_MEDICIONES_DEFAULT = RUTA_TRABAJO_GEOELECTRICA / "mediciones"
+    RUTA_INFORMES_DEFAULT = RUTA_TRABAJO_GEOELECTRICA
+else:
+    RUTA_CAMPANAS_DEFAULT = RUTA_GEOTECNIA / "datos" / "resistividad" / "campanas"
+    RUTA_MEDICIONES_DEFAULT = RUTA_GEOTECNIA / "datos" / "resistividad" / "2d" / "entradas"
+    RUTA_INFORMES_DEFAULT = RUTA_GEOTECNIA / "datos" / "resistividad" / "informes_trimestrales"
+
+
+def cargar_rutas_trabajo_ert() -> Dict[str, Path]:
+    """
+    Lee `config_rutas_ert.json` (local a cada computadora, ignorado por Git) y retorna
+    las carpetas activas para `mediciones`, `campanas` e `informes`.
+    """
+    rutas = {
+        "mediciones": RUTA_MEDICIONES_DEFAULT,
+        "campanas": RUTA_CAMPANAS_DEFAULT,
+        "informes": RUTA_INFORMES_DEFAULT,
+    }
+    if RUTA_CONFIG_RUTAS_ERT.is_file():
+        try:
+            datos = json.loads(RUTA_CONFIG_RUTAS_ERT.read_text(encoding="utf-8"))
+            if isinstance(datos, dict):
+                for clave in ("mediciones", "campanas", "informes"):
+                    val = str(datos.get(clave, "")).strip()
+                    if val:
+                        rutas[clave] = Path(val)
+        except Exception:
+            pass
+    return rutas
+
+
+def guardar_rutas_trabajo_ert(
+    dir_mediciones: str | Path,
+    dir_campanas: str | Path,
+    dir_informes: str | Path,
+) -> Path:
+    """Guarda en `config_rutas_ert.json` las carpetas de trabajo elegidas por el usuario."""
+    datos = {
+        "mediciones": str(Path(dir_mediciones)) if str(dir_mediciones).strip() else str(RUTA_MEDICIONES_DEFAULT),
+        "campanas": str(Path(dir_campanas)) if str(dir_campanas).strip() else str(RUTA_CAMPANAS_DEFAULT),
+        "informes": str(Path(dir_informes)) if str(dir_informes).strip() else str(RUTA_INFORMES_DEFAULT),
+    }
+    RUTA_CONFIG_RUTAS_ERT.write_text(json.dumps(datos, indent=2, ensure_ascii=False), encoding="utf-8")
+    return RUTA_CONFIG_RUTAS_ERT
+
+
+def obtener_ruta_mediciones() -> Path:
+    return cargar_rutas_trabajo_ert()["mediciones"]
+
+
+def obtener_ruta_campanas() -> Path:
+    return cargar_rutas_trabajo_ert()["campanas"]
+
+
+def obtener_ruta_informes() -> Path:
+    return cargar_rutas_trabajo_ert()["informes"]
 
 # Capas geotécnicas estándar (alineadas con el informe de la presa de Labrado)
 CAPAS_GEOTECNICAS_DEFAULT = [
@@ -142,6 +201,8 @@ def guardar_campana_para_reporte(
     equipo: str = "Syscal Pro",
     proyecto_nombre: str = "Presa de Tierra de Labrado",
     usar_dir_exacto: bool = False,
+    historial_iteraciones: Optional[List[ResultadoInversionERT]] = None,
+    prof_planta_3d: float = 15.0,
 ) -> Path:
     """
     Guarda un paquete completo y autocontenido de campaña individual para ser
@@ -153,7 +214,7 @@ def guardar_campana_para_reporte(
     anio = fecha[:4] if len(fecha) >= 4 else "sin_fecha"
     sub_dim = "3d" if resultado.dimension == "3D" else "2d"
 
-    raiz = Path(dir_base) if dir_base else RUTA_CAMPANAS_DEFAULT
+    raiz = Path(dir_base) if dir_base else obtener_ruta_campanas()
     dir_camp = raiz if (usar_dir_exacto and dir_base) else (raiz / anio / fecha / sub_dim)
     dir_camp.mkdir(parents=True, exist_ok=True)
 
@@ -173,6 +234,26 @@ def guardar_campana_para_reporte(
     fig_t = Figure(figsize=(8.4, 5.4), dpi=230)
     dibujar_triple_res2dinv(fig_t, resultado, nombre_escala=nombre_escala, recorte_trapezoidal=recorte)
     fig_t.savefig(str(ruta_triple), dpi=230, bbox_inches="tight", facecolor="white")
+
+    # 3b. Generar también el Reporte Técnico PDF individual dentro de la carpeta de la campaña
+    nombre_pdf_camp = f"Reporte_ERT_{meta.ruta.stem}_iter{int(resultado.n_iteraciones)}.pdf"
+    ruta_pdf_camp = dir_camp / nombre_pdf_camp
+    pdf_guardado_nombre = ""
+    try:
+        from reporte_pdf_ert import generar_reporte_pdf_ert
+
+        generar_reporte_pdf_ert(
+            resultado=resultado,
+            ruta_pdf=str(ruta_pdf_camp),
+            historial_iteraciones=historial_iteraciones or [resultado],
+            params=params,
+            nombre_escala=nombre_escala,
+            prof_planta_3d=prof_planta_3d,
+        )
+        if ruta_pdf_camp.is_file():
+            pdf_guardado_nombre = ruta_pdf_camp.name
+    except Exception:
+        pdf_guardado_nombre = ""
 
     # 4. Métricas globales y por capas
     rho = resultado.df_bloques["Resistivity"].to_numpy(dtype=float)
@@ -222,6 +303,7 @@ def guardar_campana_para_reporte(
             "modelo_xyz": ruta_xyz.name,
             "pseudoseccion_medida": ruta_pseudo.name,
             "seccion_triple": ruta_triple.name,
+            "reporte_pdf": pdf_guardado_nombre,
         },
         "creado_en": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }

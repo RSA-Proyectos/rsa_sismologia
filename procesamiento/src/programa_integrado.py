@@ -504,6 +504,10 @@ class VentanaPrincipal(QMainWindow):
         self.accion_estado_estaciones.triggered.connect(self.estado_estaciones)
         self.menu_otros_informes.addAction(self.accion_estado_estaciones)
 
+        self.accion_caudales_filtraciones = QAction('Caudales y filtraciones (CHA2)', self)
+        self.accion_caudales_filtraciones.triggered.connect(self.caudales_filtraciones)
+        self.menu_otros_informes.addAction(self.accion_caudales_filtraciones)
+
         ##########################################################################################
         #  Menú seis: Ayuda (Siempre activo en cualquier estado o subprograma)
         ##########################################################################################
@@ -924,6 +928,32 @@ class VentanaPrincipal(QMainWindow):
             True
         )
 
+    def caudales_filtraciones(self):
+        """Cargar módulo de Caudales y Filtraciones (CHA2) integrado en el menú Día."""
+        dir_mod_ext = os.path.abspath(os.path.join(ruta_proyecto, 'modulos externos'))
+        if dir_mod_ext not in sys.path:
+            sys.path.insert(0, dir_mod_ext)
+        from caudales_filtraciones import Caudales
+
+        fecha_qdate = None
+        try:
+            stem = Path(str(self.archivo)).stem
+            if len(stem) >= 8 and stem[:8].isdigit():
+                fecha_qdate = QDate(int(stem[0:4]), int(stem[4:6]), int(stem[6:8]))
+        except Exception:
+            fecha_qdate = None
+
+        widget_caudales = Caudales(
+            directorio_trabajo=self.directorio_trabajo,
+            fecha_inicial=fecha_qdate,
+            modo_integrado=True,
+        )
+        self.cargar_widget_menu(
+            widget_caudales,
+            'PROCESAMIENTO INTEGRADO - CAUDALES Y FILTRACIONES (CHA2)',
+            True,
+        )
+
     ##########################################################################################
     #  Menú seis: Ayuda
     ##########################################################################################
@@ -1022,7 +1052,7 @@ class VentanaPrincipal(QMainWindow):
         en_subprograma_diario = isinstance(
             self.widget_activo,
             (Marcar_evento, Extraer_evento, Procesar_evento, Reporte_diario, EstadoEstaciones),
-        )
+        ) or (self.widget_activo is not None and type(self.widget_activo).__name__ == 'Caudales')
         visible_barra = es_admin_rsa and en_modo_diario and (self.widget_activo is None or en_subprograma_diario)
         visible_menu = es_admin_rsa and en_modo_diario and (self.widget_activo is None)
 
@@ -1115,6 +1145,8 @@ class VentanaPrincipal(QMainWindow):
         }
         clase_activa = type(self.widget_activo) if self.widget_activo is not None else None
         lanzador = mapa_recarga.get(clase_activa)
+        if lanzador is None and clase_activa is not None and clase_activa.__name__ == 'Caudales':
+            lanzador = self.caudales_filtraciones
 
         if lanzador is not None:
             # Guardar estado del día anterior si estábamos en Procesamiento (sin generar PDF temporal)

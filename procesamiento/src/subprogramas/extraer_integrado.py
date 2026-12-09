@@ -32,6 +32,7 @@ from PyQt5 import uic
 from metodos_rsa import (leer_mseed,grafico_evento_int,lectura_archivo,
                          filtro_evento)
 from rsa_procesamiento import extraer_dia
+from rsa_caudales_cha2 import registrar_evento_control_cha2
 from rsa_io import escritura_archivo
 from rsa_utilidades import obtener_responsables_turnos_dia
 
@@ -349,6 +350,19 @@ class Extraer_evento(QWidget):
         evento_auxiliar = (n_evento, nombre_sis, tipo_evento, ahora, self.t_inicio, self.t_final, responsable_marca, estaciones, self.hora_sismos[indice_guardado])
         self.eventos_auxiliar.append(evento_auxiliar)
         escritura_archivo(self.directorios['archivo_auxiliar'], self.eventos_auxiliar)
+        if str(tipo_evento).strip().upper() == "CONTROL" and "CHA2" in estaciones.upper():
+            try:
+                res_cha2 = registrar_evento_control_cha2(self.directorio_trabajo, nombre_sis)
+                if res_cha2:
+                    dt_prox = res_cha2.get("dt_proximo")
+                    prox_txt = dt_prox.strftime("%Y-%m-%d %H:%M") if dt_prox else "-"
+                    accion_txt = "actualizado" if res_cha2.get("reemplazado") else "registrado"
+                    self.Lbl_Mensajes_2.setText(
+                        f"CHA2 CONTROL {accion_txt} en caudales.csv (Q={res_cha2['caudal']} cm³/s) | "
+                        f"Próximo esperado: {prox_txt}"
+                    )
+            except Exception as exc_cha2:
+                print(f"Aviso actualizando caudales.csv para CHA2 CONTROL: {exc_cha2}")
         self.cargar_lista_eventos(nuevo_indice=indice_guardado)
 
         # Buscar siguiente marca no procesada (habilitada)

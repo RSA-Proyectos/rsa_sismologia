@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>DialogoConfigRutasERT</class>
+ <widget class="QDialog" name="DialogoConfigRutasERT">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>680</width><height>230</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>Configuración de Carpetas de Trabajo — Geoeléctrico ERT</string>
+  </property>
+  <layout class="QVBoxLayout" name="layout_principal">
+   <property name="spacing"><number>10</number></property>
+   <item>
+    <widget class="QLabel" name="lbl_intro">
+     <property name="text"><string>Defina las carpetas por defecto para mediciones (.dat), campañas guardadas (modelo.xyz, PNG, PDF, JSON) e informes trimestrales. Esta configuración se guarda localmente en esta computadora.</string></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QGridLayout" name="grid_rutas">
+     <property name="verticalSpacing"><number>8</number></property>
+     <item row="0" column="0"><widget class="QLabel" name="lbl_med"><property name="text"><string>Mediciones (.dat):</string></property></widget></item>
+     <item row="0" column="1"><widget class="QLineEdit" name="txt_dir_mediciones"/></item>
+     <item row="0" column="2"><widget class="QPushButton" name="btn_buscar_mediciones"><property name="text"><string>Explorar...</string></property></widget></item>
+
+     <item row="1" column="0"><widget class="QLabel" name="lbl_camp"><property name="text"><string>Campañas y Salidas:</string></property></widget></item>
+     <item row="1" column="1"><widget class="QLineEdit" name="txt_dir_campanas"/></item>
+     <item row="1" column="2"><widget class="QPushButton" name="btn_buscar_campanas"><property name="text"><string>Explorar...</string></property></widget></item>
+
+     <item row="2" column="0"><widget class="QLabel" name="lbl_inf"><property name="text"><string>Informes Trimestrales:</string></property></widget></item>
+     <item row="2" column="1"><widget class="QLineEdit" name="txt_dir_informes"/></item>
+     <item row="2" column="2"><widget class="QPushButton" name="btn_buscar_informes"><property name="text"><string>Explorar...</string></property></widget></item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="fila_botones">
+     <item><widget class="QPushButton" name="btn_restaurar_defecto"><property name="text"><string>Restaurar por defecto</string></property></widget></item>
+     <item><spacer name="sp_cfg"><property name="orientation"><enum>Qt::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
+     <item><widget class="QPushButton" name="btn_cancelar"><property name="text"><string>Cancelar</string></property></widget></item>
+     <item><widget class="QPushButton" name="btn_guardar"><property name="text"><string>Guardar Configuración</string></property><property name="styleSheet"><string>background-color: #1D4ED8; color: white; font-weight: bold; padding: 5px 12px;</string></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

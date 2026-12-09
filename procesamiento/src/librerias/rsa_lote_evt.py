@@ -199,10 +199,12 @@ class ItemLoteEVT:
     error: str = ""
     ruta_mseed_exportado: str = ""
     encoding_mseed: str = ""
-    estado_insercion_dia: str = ""      # "" | "Insertado" | "No encontrado" | "Descartado" | "Error"
-    en_catalogo_dia: str = ""           # "" | "SI" | "NO" | "PENDIENTE" | "DESCARTADO"
+    estado_insercion_dia: str = ""      # "" | "Insertado" | "No encontrado" | "Descartado" | "Error" | "Cruzada" | "Sin marcar" | "Cerca"
+    en_catalogo_dia: str = ""           # "" | "SI" | "NO" | "PENDIENTE" | "DESCARTADO" | "CRUZADA" | "SIN_MARCAR" | "CERCA" | "RESET_1980"
     evento_dia_asociado: str = ""
     ruta_mseed_dia: str = ""
+    es_copia_en_referencia: bool = False
+    ruta_en_referencia: str = ""
 
 
 # =============================================================================
@@ -210,6 +212,9 @@ class ItemLoteEVT:
 # =============================================================================
 RUTA_ACEL_DEFECTO = Path(r"E:\Mi unidad\ACEL")
 NOMBRE_INDICE_MAESTRO = "indice_maestro_evt.csv"
+NOMBRE_CARPETA_REFERENCIA = "Acel-Reg todos"
+NOMBRE_REPORTE_REFERENCIA = "referencia_acel_reg_todos.csv"
+NOMBRE_CRUCE_EXTERNOS = "cruce_externos_vs_referencia.csv"
 CARPETAS_EXCLUIDAS_ACEL = {"softwarekinemetrics", "reporte", "__pycache__", ".git", "obsoletos"}
 
 COLUMNAS_INDICE_MAESTRO = [
@@ -1603,6 +1608,178 @@ def cargar_indice_maestro(raiz_acel: str | Path) -> List[ItemLoteEVT]:
             items.clear()
             continue
     return items
+
+
+def es_ruta_en_referencia(
+    ruta: str | Path,
+    raiz_acel: Optional[str | Path] = None,
+    nombre_carpeta_ref: str = NOMBRE_CARPETA_REFERENCIA,
+) -> bool:
+    """
+    Determina en O(1) (sin syscalls de disco) si `ruta` pertenece al directorio
+    de referencia (`Acel-Reg todos`). Si `raiz_acel` ya es la carpeta de
+    referencia, toda ruta dentro de ella se considera en referencia.
+    """
+    clave_ruta = os.path.normcase(os.path.abspath(str(ruta)))
+    nom_ref_low = nombre_carpeta_ref.lower()
+    if raiz_acel is not None:
+        base_abs = os.path.abspath(str(raiz_acel))
+        if os.path.basename(base_abs).lower() == nom_ref_low:
+            clave_ref = os.path.normcase(base_abs)
+        else:
+            clave_ref = os.path.normcase(os.path.join(base_abs, nombre_carpeta_ref))
+        return clave_ruta == clave_ref or clave_ruta.startswith(clave_ref + os.sep)
+
+    partes = [p.lower() for p in Path(clave_ruta).parts]
+    return nom_ref_low in partes
+
+
+def cargar_referencia_y_externos(
+    raiz_acel: str | Path,
+) -> Tuple[List[ItemLoteEVT], Dict[str, Dict[str, str]], set]:
+    """
+    Carga el reporte aislado del directorio de referencia (`Acel-Reg todos`) y el
+    cruce liviano de archivos externos desde `REPORTE/`:
+      - `items_referencia`: lista de `ItemLoteEVT` SOLO del directorio de referencia
+        con su estación resuelta y su estado real frente al catálogo DIA/ (fusionando
+        cualquier inserción más reciente presente en `indice_maestro_evt.csv`).
+      - `mapa_externos`: dict `clave_ruta -> {estado_revision, estacion, en_referencia,
+        ruta_en_referencia, sha1}` para archivos fuera de `Acel-Reg todos`.
+      - `sha1_en_referencia`: conjunto de huellas SHA-1 presentes en `Acel-Reg todos`.
+    """
+    raiz = Path(raiz_acel)
+    if raiz.name.lower() == NOMBRE_CARPETA_REFERENCIA.lower():
+        raiz_base = raiz.parent
+    else:
+        raiz_base = raiz
+
+    dir_reporte = raiz_base / "REPORTE"
+    ruta_ref = dir_reporte / NOMBRE_REPORTE_REFERENCIA
+    ruta_ext = dir_reporte / NOMBRE_CRUCE_EXTERNOS
+
+    items_ref: List[ItemLoteEVT] = []
+    mapa_ext: Dict[str, Dict[str, str]] = {}
+    sha1_ref: set = set()
+
+    if not ruta_ref.is_file():
+        # Fallback al índice maestro clásico si aún no existe el reporte aislado
+        items_clasico = cargar_indice_maestro(raiz_base)
+        for it in items_clasico:
+            if es_ruta_en_referencia(it.ruta, raiz_base):
+                items_ref.append(it)
+                if it.sha1:
+                    sha1_ref.add(it.sha1)
+        return items_ref, mapa_ext, sha1_ref
+
+    # Cargar maestro clásico por SHA-1 para preservar avances más recientes hechos desde la app
+    maestro_reciente: Dict[str, ItemLoteEVT] = {}
+    if (raiz_base / NOMBRE_INDICE_MAESTRO).is_file():
+        for it_m in cargar_indice_maestro(raiz_base):
+            if it_m.sha1:
+                maestro_reciente[it_m.sha1] = it_m
+
+    raiz_base_str = str(raiz_base)
+    with ruta_ref.open("r", encoding="utf-8", newline="") as fp:
+        for fila in csv.DictReader(fp):
+            rel = str(fila.get("ruta_relativa", "")).strip()
+            if not rel:
+                continue
+            ruta_abs = Path(os.path.normpath(os.path.join(raiz_base_str, rel)))
+            sha = str(fila.get("sha1", "")).strip()
+            if sha:
+                sha1_ref.add(sha)
+
+            est = str(fila.get("estacion", "")).strip().upper()
+            existe_csv, nom_of = validar_estacion_en_catalogo(est)
+
+            dt_ini: Optional[datetime] = None
+            fecha_txt = str(fila.get("fecha_inicio", "")).strip()
+            if fecha_txt:
+                try:
+                    dt_ini = datetime.strptime(fecha_txt[:19], "%Y-%m-%d %H:%M:%S")
+                except ValueError:
+                    dt_ini = None
+
+            reset_flag = str(fila.get("reset_1980", "")).strip().lower() in ("si", "1", "true")
+            aviso_1980 = f"RELOJ_RESET ({fecha_txt})" if reset_flag else ""
+            est_rev = str(fila.get("estado_revision", "Pendiente")).strip() or "Pendiente"
+            en_cat = str(fila.get("en_catalogo_dia", "PENDIENTE")).strip().upper() or "PENDIENTE"
+            est_ins = str(fila.get("estado_insercion_dia", "")).strip()
+            ev_dia = _extraer_evento_sis_desde_texto(fila.get("evento_dia", ""))
+            otras_dia = str(fila.get("otras_estaciones_dia", "")).strip()
+            mseed_dia = str(fila.get("mseed_dia", "")).strip()
+            encoding_ms = str(fila.get("encoding_mseed", "")).strip()
+
+            # Fusionar con avances recientes de la app en indice_maestro_evt.csv
+            m_rec = maestro_reciente.get(sha) if sha else None
+            if m_rec is not None:
+                if est_rev == "Pendiente" and m_rec.estado_revision in ("Sismo", "Ruido"):
+                    est_rev = m_rec.estado_revision
+                if en_cat != "SI" and m_rec.en_catalogo_dia == "SI":
+                    en_cat = "SI"
+                    est_ins = "Insertado"
+                    ev_dia = m_rec.evento_dia_asociado or ev_dia
+                    mseed_dia = m_rec.ruta_mseed_dia or mseed_dia
+                    encoding_ms = m_rec.encoding_mseed or encoding_ms
+
+            if en_cat == "SI":
+                match_txt = f"En DIA ({ev_dia})" if ev_dia else "En DIA"
+            elif en_cat == "CRUZADA":
+                match_txt = f"Cruzada ({otras_dia}) {ev_dia}".strip()
+            elif en_cat == "SIN_MARCAR":
+                match_txt = f"Listo DIA ({ev_dia})" if ev_dia else "Listo DIA"
+            elif en_cat == "CERCA":
+                match_txt = f"Cerca DIA ({ev_dia})" if ev_dia else "Cerca DIA"
+            elif en_cat == "RESET_1980":
+                match_txt = "Reloj 1980"
+            else:
+                match_txt = ""
+
+            es_copia_int = str(fila.get("es_copia_interna", "")).strip().lower() == "si"
+            ruta_can_ref = str(fila.get("ruta_canonica_ref", "")).strip()
+
+            items_ref.append(
+                ItemLoteEVT(
+                    ruta=ruta_abs,
+                    sha1=sha,
+                    duplicado_de=ruta_can_ref if es_copia_int else "",
+                    estacion_sugerida=sugerir_estacion_desde_ruta(ruta_abs),
+                    estacion_homologada=est,
+                    nombre_estacion_oficial=nom_of,
+                    en_estaciones_csv=existe_csv,
+                    numero_serie=str(fila.get("serial", "")).strip(),
+                    fecha_inicio=dt_ini,
+                    aviso_reset_1980=aviso_1980,
+                    match_catalogo=match_txt,
+                    estado_revision=est_rev,
+                    ruta_mseed_exportado=mseed_dia,
+                    encoding_mseed=encoding_ms,
+                    estado_insercion_dia=est_ins,
+                    en_catalogo_dia=en_cat,
+                    evento_dia_asociado=ev_dia,
+                    ruta_mseed_dia=mseed_dia,
+                    es_copia_en_referencia=es_copia_int,
+                    ruta_en_referencia=ruta_can_ref,
+                )
+            )
+
+    if ruta_ext.is_file():
+        with ruta_ext.open("r", encoding="utf-8", newline="") as fp:
+            for fila in csv.DictReader(fp):
+                rel = str(fila.get("ruta_relativa", "")).strip()
+                if not rel:
+                    continue
+                ruta_abs_str = os.path.normcase(os.path.normpath(os.path.join(raiz_base_str, rel)))
+                mapa_ext[ruta_abs_str] = {
+                    "estado_revision": str(fila.get("estado_revision", "Pendiente")).strip() or "Pendiente",
+                    "serial": str(fila.get("serial", "")).strip(),
+                    "estacion": str(fila.get("estacion", "")).strip().upper(),
+                    "en_referencia": str(fila.get("en_referencia", "NO")).strip().upper(),
+                    "ruta_en_referencia": str(fila.get("ruta_en_referencia", "")).strip(),
+                    "sha1": str(fila.get("sha1", "")).strip(),
+                }
+
+    return items_ref, mapa_ext, sha1_ref
 
 
 def guardar_indice_maestro(raiz_acel: str | Path, items: List[ItemLoteEVT]) -> Path:

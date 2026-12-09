@@ -42,6 +42,7 @@ if str(RUTA_SRC) not in sys.path:
     sys.path.insert(0, str(RUTA_SRC))
 
 from exportador_xyz_res import exportar_xyz_timelapse
+from gestor_campanas_ert import obtener_ruta_campanas, obtener_ruta_mediciones
 from inversor_ert import (
     EpocaTimeLapse,
     ParametrosInversionERT,
@@ -262,7 +263,7 @@ class VentanaTimeLapseERT(QMainWindow):
         self.combo_vista_tl.currentIndexChanged.connect(self._redibujar)
 
     def _agregar_archivos(self, tipo: str) -> None:
-        dir_ini = RUTA_DATOS_RES / "2d" / ("entradas" if tipo == "dat" else "salidas_python")
+        dir_ini = obtener_ruta_mediciones() if tipo == "dat" else obtener_ruta_campanas()
         if not dir_ini.exists():
             dir_ini = RUTA_GEOTECNIA
         filtro = "Archivos .dat (*.dat *.DAT)" if tipo == "dat" else "Archivos .xyz (*.xyz *.XYZ)"
@@ -291,7 +292,7 @@ class VentanaTimeLapseERT(QMainWindow):
             self.tabla_epocas.removeRow(fila)
 
     def _seleccionar_topo(self) -> None:
-        dir_ini = RUTA_DATOS_RES / "2d" / "entradas"
+        dir_ini = obtener_ruta_mediciones()
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Seleccionar Topografía compartida (punto;x;y;z)", str(dir_ini), "Topografía (*.csv *.txt *.dat)"
         )
@@ -310,7 +311,7 @@ class VentanaTimeLapseERT(QMainWindow):
         self.txt_ruta_topo.clear()
 
     def _cargar_niveles_csv(self) -> None:
-        dir_ini = RUTA_DATOS_RES / "2d" / "entradas"
+        dir_ini = obtener_ruta_mediciones()
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Cargar Niveles del Embalse (fecha;nivel_m)", str(dir_ini), "CSV / TXT (*.csv *.txt)"
         )
@@ -522,7 +523,7 @@ class VentanaTimeLapseERT(QMainWindow):
             return
         idx = max(0, min(self.combo_epoca_tl.currentIndex(), len(self.resultado_tl.epocas) - 1))
         epoca = self.resultado_tl.epocas[idx]
-        dir_sal = RUTA_DATOS_RES / ("3d" if epoca.resultado.dimension == "3D" else "2d") / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         sugerido = dir_sal / f"timelapse_T{epoca.indice}_{epoca.etiqueta}.xyz"
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar .xyz Time-Lapse", str(sugerido), "Archivo XYZ (*.xyz)")
@@ -537,7 +538,7 @@ class VentanaTimeLapseERT(QMainWindow):
     def _exportar_png(self) -> None:
         if self.resultado_tl is None:
             return
-        dir_sal = RUTA_DATOS_RES / "2d" / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar gráfica PNG", str(dir_sal / "timelapse.png"), "PNG (*.png)")
         if ruta:

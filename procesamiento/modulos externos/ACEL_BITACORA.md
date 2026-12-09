@@ -353,5 +353,6 @@ Reglas que explican cómo se genera y se archiva el material. **Son la base de t
 | 2026-12-06 | Verificación de estaciones por mes | `serial_mes_estaciones.csv` y `estacion_mes_seriales.csv` · **107 contradicciones** (68 seriales en 2+ estaciones, 39 estaciones con 2+ seriales), concentradas en 2010–2014 y en los seriales 3197, 3200, 812, 3783 |
 | 2026-12-06 | Verificación de lo insertado en el catálogo | `insercion_catalogo.csv`: de 2.213 registros con evento, **1.615 tienen su propia estación marcada**, 250 tienen marcada otra estación y 348 no tienen ninguna |
 | 2026-12-06 | Cambios en la app Acel-RSA | Tercer botón **Abrir Lista CSV** junto a los otros dos (antes solo estaba en el menú) y panel **5. Clasificación automática** con los criterios originales y las métricas de envolvente |
+| 2026-12-08 | **Cierre de sesión** | Transición técnica en [`docs/transiciones/transicion_20261208_1535.md`](../../docs/transiciones/transicion_20261208_1535.md): estado, archivos, pendientes y reglas aprendidas |
 
 > Las siguientes entradas se añaden al final de esta tabla, sin borrar las anteriores.

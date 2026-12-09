@@ -1146,13 +1146,22 @@ def imprimir_seniales(tamanio,canales,trcanal,evento,bandera_seniales,bandera_zo
         lab.setText("SEÑALES")
         dibujo.add(lab)
     datos_np = [0] * 101
+    tipos_sensor = parametros.get('SENSOR', [])
     #####Obtension de los datos para graficar
     for i in range(0, 101):
-        if trcanal[i] and len(trcanal[i]) > 0 and trcanal[i][0] != ' ':#Es igual a ' ' cuando es la copia del mseed 
- 
-            trcanal[i].detrend(type='linear') #Correccion de linea de base
-
-            datos_np[i]=trcanal[i][0].data
+        if trcanal[i] and len(trcanal[i]) > 0 and trcanal[i][0] != ' ':#Es igual a ' ' cuando es la copia del mseed
+            es_acelerografo = (i < len(tipos_sensor) and str(tipos_sensor[i]).strip().upper() == 'ACELEROGRAFICO')
+            if es_acelerografo:
+                # Corrección oficial de línea base RSA (spline orden 5, ventana 2.5 s) previo a graficar en PDF
+                try:
+                    acel_corr, _, _ = correccion(trcanal[i][0], 1.0)
+                    datos_np[i] = np.asarray(acel_corr, dtype=np.float64)
+                except Exception:
+                    trcanal[i].detrend(type='linear')
+                    datos_np[i] = trcanal[i][0].data
+            else:
+                trcanal[i].detrend(type='linear') #Correccion de linea de base
+                datos_np[i] = trcanal[i][0].data
     contador=0
     #canales[6]=0#No se que hace esto.
     for i in range (0,NUMERO_ESTACIONES):

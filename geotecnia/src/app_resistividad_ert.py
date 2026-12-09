@@ -22,6 +22,7 @@ from PyQt5 import uic
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication,
+    QDialog,
     QFileDialog,
     QHeaderView,
     QMainWindow,
@@ -33,6 +34,7 @@ from PyQt5.QtWidgets import (
 RUTA_SRC = Path(__file__).resolve().parent
 RUTA_GEOTECNIA = RUTA_SRC.parent
 RUTA_UI = RUTA_SRC / "ui" / "app_resistividad_ert.ui"
+RUTA_UI_CONFIG = RUTA_SRC / "ui" / "config_rutas_ert.ui"
 RUTA_DATOS_RES = RUTA_GEOTECNIA / "datos" / "resistividad"
 
 if str(RUTA_SRC) not in sys.path:
@@ -61,8 +63,61 @@ from lector_dat_res import (
     cargar_topografia_archivo,
     inspeccionar_archivo_dat,
 )
-from gestor_campanas_ert import guardar_campana_para_reporte
+from gestor_campanas_ert import (
+    RUTA_CAMPANAS_DEFAULT,
+    RUTA_INFORMES_DEFAULT,
+    RUTA_MEDICIONES_DEFAULT,
+    cargar_rutas_trabajo_ert,
+    guardar_campana_para_reporte,
+    guardar_rutas_trabajo_ert,
+    obtener_ruta_campanas,
+    obtener_ruta_mediciones,
+)
 from reporte_pdf_ert import generar_reporte_pdf_ert
+
+
+class DialogoConfigRutasERT(QDialog):
+    """Diálogo de configuración persistente de carpetas de trabajo y salida ERT."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        uic.loadUi(str(RUTA_UI_CONFIG), self)
+        rutas = cargar_rutas_trabajo_ert()
+        self.txt_dir_mediciones.setText(str(rutas["mediciones"]))
+        self.txt_dir_campanas.setText(str(rutas["campanas"]))
+        self.txt_dir_informes.setText(str(rutas["informes"]))
+
+        self.btn_buscar_mediciones.clicked.connect(
+            lambda: self._elegir_carpeta(self.txt_dir_mediciones, "Carpeta de Mediciones (.dat)")
+        )
+        self.btn_buscar_campanas.clicked.connect(
+            lambda: self._elegir_carpeta(self.txt_dir_campanas, "Carpeta de Campañas y Salidas")
+        )
+        self.btn_buscar_informes.clicked.connect(
+            lambda: self._elegir_carpeta(self.txt_dir_informes, "Carpeta de Informes Trimestrales")
+        )
+        self.btn_restaurar_defecto.clicked.connect(self._restaurar_defecto)
+        self.btn_cancelar.clicked.connect(self.reject)
+        self.btn_guardar.clicked.connect(self._guardar)
+
+    def _elegir_carpeta(self, campo, titulo: str) -> None:
+        ini = campo.text().strip() or str(RUTA_CAMPANAS_DEFAULT)
+        carp = QFileDialog.getExistingDirectory(self, titulo, ini)
+        if carp:
+            campo.setText(carp)
+
+    def _restaurar_defecto(self) -> None:
+        self.txt_dir_mediciones.setText(str(RUTA_MEDICIONES_DEFAULT))
+        self.txt_dir_campanas.setText(str(RUTA_CAMPANAS_DEFAULT))
+        self.txt_dir_informes.setText(str(RUTA_INFORMES_DEFAULT))
+
+    def _guardar(self) -> None:
+        guardar_rutas_trabajo_ert(
+            self.txt_dir_mediciones.text().strip(),
+            self.txt_dir_campanas.text().strip(),
+            self.txt_dir_informes.text().strip(),
+        )
+        self.accept()
 
 
 class HiloInversionERT(QThread):
@@ -172,6 +227,19 @@ class VentanaResistividadERT(QMainWindow):
             self.accion_abrir_timelapse.triggered.connect(self.abrir_modulo_timelapse)
         if hasattr(self, "accion_abrir_reporte_trimestral"):
             self.accion_abrir_reporte_trimestral.triggered.connect(self.abrir_modulo_reporte_trimestral)
+        if hasattr(self, "btn_configurar_rutas"):
+            self.btn_configurar_rutas.clicked.connect(self.abrir_configuracion_rutas)
+        if hasattr(self, "accion_configurar_rutas"):
+            self.accion_configurar_rutas.triggered.connect(self.abrir_configuracion_rutas)
+
+    def abrir_configuracion_rutas(self) -> None:
+        dlg = DialogoConfigRutasERT(self)
+        if dlg.exec_() == QDialog.Accepted:
+            r = cargar_rutas_trabajo_ert()
+            self._agregar_log(
+                f"Carpetas actualizadas | Mediciones: {r['mediciones']} | Campañas: {r['campanas']} | Informes: {r['informes']}"
+            )
+            self.barra_estado.showMessage(f"Carpeta de salidas configurada: {r['campanas']}")
 
     def abrir_modulo_timelapse(self) -> None:
         """Abre la ventana independiente del módulo Time-Lapse / Embalse."""
@@ -199,7 +267,9 @@ class VentanaResistividadERT(QMainWindow):
         self.txt_log.appendPlainText(texto)
 
     def seleccionar_archivo_dat(self) -> None:
-        dir_ini = RUTA_DATOS_RES / "2d" / "entradas"
+        dir_ini = obtener_ruta_mediciones()
+        if not dir_ini.exists():
+            dir_ini = RUTA_DATOS_RES / "2d" / "entradas"
         if not dir_ini.exists():
             dir_ini = RUTA_GEOTECNIA
         ruta, _ = QFileDialog.getOpenFileName(
@@ -243,7 +313,7 @@ class VentanaResistividadERT(QMainWindow):
         )
 
     def seleccionar_archivo_topo(self) -> None:
-        dir_ini = Path(self.ruta_dat_actual).parent if self.ruta_dat_actual else (RUTA_DATOS_RES / "2d" / "entradas")
+        dir_ini = Path(self.ruta_dat_actual).parent if self.ruta_dat_actual else obtener_ruta_mediciones()
         self.barra_estado.showMessage(
             "Formato de topografía esperado: punto;x;y;z  (ej. 1;714313.066;9698066.341;3000)"
         )
@@ -764,7 +834,7 @@ class VentanaResistividadERT(QMainWindow):
         if self.resultado_actual is None:
             return
         sub = "3d" if self.resultado_actual.dimension == "3D" else "2d"
-        dir_sal = RUTA_DATOS_RES / sub / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         sugerido = dir_sal / f"{self.resultado_actual.metadatos.ruta.stem}_iter{self.resultado_actual.n_iteraciones}.xyz"
         ruta, _ = QFileDialog.getSaveFileName(
@@ -792,7 +862,7 @@ class VentanaResistividadERT(QMainWindow):
         if ref_inv is None:
             return
         sub = "3d" if ref_inv.dimension == "3D" else "2d"
-        dir_sal = RUTA_DATOS_RES / sub / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         sugerido = dir_sal / f"{ref_inv.metadatos.ruta.stem}.INV"
         ruta, _ = QFileDialog.getSaveFileName(
@@ -815,7 +885,7 @@ class VentanaResistividadERT(QMainWindow):
         if self.resultado_actual is None:
             return
         sub = "3d" if self.resultado_actual.dimension == "3D" else "2d"
-        dir_sal = RUTA_DATOS_RES / sub / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         sugerido = dir_sal / f"{self.resultado_actual.metadatos.ruta.stem}.png"
         ruta, filtro = QFileDialog.getSaveFileName(
@@ -841,7 +911,7 @@ class VentanaResistividadERT(QMainWindow):
         if self.resultado_actual is None:
             return
         sub = "3d" if self.resultado_actual.dimension == "3D" else "2d"
-        dir_sal = RUTA_DATOS_RES / sub / "salidas_python"
+        dir_sal = obtener_ruta_campanas()
         dir_sal.mkdir(parents=True, exist_ok=True)
         sugerido = dir_sal / f"Reporte_ERT_{self.resultado_actual.metadatos.ruta.stem}_iter{self.resultado_actual.n_iteraciones}.pdf"
         ruta, _ = QFileDialog.getSaveFileName(
@@ -869,7 +939,7 @@ class VentanaResistividadERT(QMainWindow):
             QMessageBox.critical(self, "Error al generar PDF", str(e))
 
     def guardar_campana_actual(self) -> None:
-        """Guarda el paquete estándar de campaña (campana.json + gráficos + .xyz) para el Informe Trimestral."""
+        """Guarda el paquete estándar de campaña (campana.json + gráficos + .xyz + PDF individual) para el Informe Trimestral."""
         if self.resultado_actual is None:
             return
         try:
@@ -878,13 +948,15 @@ class VentanaResistividadERT(QMainWindow):
                 resultado=self.resultado_actual,
                 params=params,
                 nombre_escala=self._obtener_escala_color_actual(),
+                historial_iteraciones=self.historial_iteraciones or [self.resultado_actual],
+                prof_planta_3d=float(self.slider_prof_3d.value()),
             )
-            self._agregar_log(f"Campaña guardada para Informe Trimestral: {ruta_json}")
+            self._agregar_log(f"Campaña guardada (con PDF técnico individual): {ruta_json}")
             self.barra_estado.showMessage(f"Campaña guardada: {ruta_json}")
             QMessageBox.information(
                 self,
                 "Campaña Guardada",
-                f"Paquete de campaña guardado correctamente en:\n{ruta_json}\n\n"
+                f"Paquete de campaña (modelo .xyz, gráficos PNG, PDF técnico y ficha JSON) guardado en:\n{ruta_json.parent}\n\n"
                 f"Ahora puedes seleccionarlo desde Módulos → Reporte Trimestral / Acumulado.",
             )
         except Exception as e:
