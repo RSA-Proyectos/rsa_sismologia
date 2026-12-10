@@ -215,7 +215,8 @@ $ModulosExternos = @(
     @{ Name="Niveles de Embalses";                    Bat="Niveles_Embalses.bat";         Py="niveles_embalses.py";               Icon="embalses.ico" },
     @{ Name="Vigilante de Caudales";                  Bat="Vigilante_Caudales.bat";       Py="vigilante_caudales.py";             Icon="agua_caudales.ico" },
     @{ Name="Migrador Hidropaute";                    Bat="migrador_hidropaute.bat";      Py="migrador_hidropaute.py";            Icon="migrador_hidropaute.ico" },
-    @{ Name="Migrador Historico RSA";                 Bat="migrador_historico_rsa.bat";   Py="migrador_historico_rsa.py";         Icon="migrador_historico.ico" }
+    @{ Name="Migrador Historico RSA";                 Bat="migrador_historico_rsa.bat";   Py="migrador_historico_rsa.py";         Icon="migrador_historico.ico" },
+    @{ Name="Topografia de Presas (RUIDE)";           Bat="Topografia_Presas.bat";        Py="topografia_presas.py";              Icon="estacion_total_ruide.ico" }
 )
 foreach ($m in $ModulosExternos) {
     $BatFull = Join-Path $DirModExt $m.Bat

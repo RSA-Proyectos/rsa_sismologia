@@ -1,0 +1,225 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Manual para Dummies — Estación Total RUIDE RTS-820A (Ver. 14.02.12)</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; line-height: 1.55; margin: 14px; background: #ffffff; }
+  h1 { color: #0f2744; border-bottom: 3px solid #0369a1; padding-bottom: 6px; font-size: 17pt; }
+  h2 { color: #0369a1; margin-top: 20px; font-size: 12.5pt; }
+  .caja { background: #f8fafc; border-left: 4px solid #0369a1; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .alerta { background: #fef3c7; border-left: 4px solid #d97706; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .peligro { background: #fee2e2; border-left: 4px solid #dc2626; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .exito { background: #ecfdf5; border-left: 4px solid #15803d; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .tecla { display: inline-block; background: #1e293b; color: #ffffff; font-weight: bold; padding: 1px 7px; border-radius: 4px; font-family: Consolas, monospace; font-size: 9.2pt; }
+  .tecla-am { display: inline-block; background: #eab308; color: #0f172a; font-weight: bold; padding: 1px 7px; border-radius: 4px; font-family: Consolas, monospace; font-size: 9.2pt; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9.3pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+  th { background: #0f2744; color: #ffffff; }
+  code { background: #e2e8f0; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; }
+</style>
+</head>
+<body>
+<h1>Manual Paso a Paso (para Dummies) — RUIDE RTS-820A (Serie RTS-820 / Ver. 14.02.12)</h1>
+<p>Guía operativa basada en el <b>Manual Oficial de la Serie RUIDE RTS-820</b> y en los menús exactos en español de tu equipo (<code>Modelo: RTS-820A | Ver: 14.02.12</code>, teclado tipo Nikon).</p>
+
+<h2>1. Teclas Principales y Mapa del Menú (<span class="tecla">MENU</span>)</h2>
+<div class="caja">
+  <ul>
+    <li><span class="tecla">PWR</span> (rojo): encender / apagar la estación.</li>
+    <li><span class="tecla">MENU</span>: abre el menú principal de 10 opciones.</li>
+    <li><span class="tecla-am">REC/ENT</span> (amarillo derecha): aceptar / entrar / confirmar envío.</li>
+    <li><span class="tecla-am">ESC</span> (amarillo izquierda): volver atrás / cancelar sin guardar.</li>
+    <li>Teclas blancas inferiores (<code>MSR1</code>, <code>MSR2</code>, <code>DSP</code>, <code>ANG</code>): funcionan como <b>teclas blandas</b> para las opciones mostradas en la última línea de la pantalla (ej. <code>Trabjo</code>, <code>Comu</code>, <code>Borr</code>, <code>Edit</code>).</li>
+  </ul>
+  <table>
+    <tr><th>Opción del Menú</th><th>Para qué sirve</th></tr>
+    <tr><td><b>1.Trabjo</b> (<code>MjorTrb</code>)</td><td>Seleccionar o crear el trabajo activo (ej. <code>261127LB</code> Labrado, <code>260814CH</code> Chanlud).</td></tr>
+    <tr><td><b>3.Config</b></td><td>Configurar <b>3.XYZ</b> (<code>Orden: ENZ</code>), <b>5.Comu</b> (puerto RS-232) y <b>8.Grabar</b> (<code>CRU+XYZ</code>, <code>Mem.</code>).</td></tr>
+    <tr><td><b>4.Datos</b> (<code>Ver/Edit</code>)</td><td>Inspeccionar puntos guardados: <code>1.DatosCRUD</code>, <code>2.DatosXYZ</code> (ej. <code>SS, LB18</code>), <code>3.ST-&gt;SS/SO/CP</code>, <code>4.ListPT</code>, <code>5.ListCod</code>.</td></tr>
+    <tr><td><b>5.Comu</b></td><td><b>1.EnvDat</b> (bajar datos a la PC), <b>2.Carg XYZ</b> (subir coordenadas a la estación), <code>3.ListPT</code>, <code>4.ListCod</code>.</td></tr>
+    <tr><td><b>9.Format</b></td><td>⚠️ <i>Cuidado: borra todos los datos o trabajos de la memoria interna. No usar para descargar.</i></td></tr>
+    <tr><td><b>10.Info</b></td><td>Muestra modelo (<code>RTS-820A</code>), número de serie y versión de firmware (<code>14.02.12</code>).</td></tr>
+  </table>
+</div>
+
+<h2>2. PASO 0 — Cable y Puerto COM en Windows 11</h2>
+<div class="caja">
+  <ol>
+    <li>Conecta el cable de 6 pines al puerto <b>SC232</b> de la RUIDE RTS-820A, su extremo <b>DB9</b> al adaptador USB–RS232 y el USB a la PC.</li>
+    <li>En la pestaña <b>1. Bajada de Datos</b> de este programa, pulsa <b>Actualizar COM</b> y verifica que aparezca tu puerto (ej. <code>COM7 — Prolific USB-to-Serial Comm Port</code>, o <code>CH340</code> / <code>FTDI</code>).</li>
+  </ol>
+</div>
+<div class="alerta">
+  <b>Apartado — Instalación y activación del Driver USB–RS232 (PL2303HXA en Windows 10/11):</b><br>
+  El instalador compatible está respaldado dentro de este repositorio en:<br>
+  <code>docsuide_rts820a\PL2303_Prolific_v3.3.2.105.exe</code> (también puedes lanzarlo directamente con el botón <b>Instalar Driver PL2303 (v3.3.2.105)</b> arriba).
+  <ol>
+    <li><b>Ejecutar el instalador:</b> haz clic derecho en <code>PL2303_Prolific_v3.3.2.105.exe</code> → <b>Ejecutar como administrador</b> y completa el asistente (esto registra el driver firmado WHQL <code>v3.3.2.105 [27/10/2008]</code> en Windows).</li>
+    <li><b>Seleccionar la versión correcta (si Windows sigue mostrando <i>"PL2303HXA PHASED OUT SINCE 2012"</i>):</b>
+      <ul>
+        <li>Pulsa <code>Win + X</code> → <b>Administrador de dispositivos</b> → <b>Puertos (COM y LPT)</b>.</li>
+        <li>Clic derecho sobre el dispositivo Prolific → <b>Actualizar controlador</b> → <b>Examinar mi PC en busca de controladores</b> → <b>Elegir de una lista de controladores disponibles en el equipo</b>.</li>
+        <li>Selecciona explícitamente <b>Prolific USB-to-Serial Comm Port Versión: 3.3.2.105 [27/10/2008]</b> (<u>nunca</u> las versiones 2021/2024 como 3.9.x o 5.2.x) → <b>Siguiente</b>.</li>
+      </ul>
+    </li>
+    <li><b>Verificar puerto COM:</b> el dispositivo cambiará a <code>Prolific USB-to-Serial Comm Port (COMx)</code>. Vuelve a la Pestaña 1 y pulsa <b>Actualizar COM</b>.</li>
+    <li><i>Nota:</i> si usas un adaptador USB–DB9 con chip <b>CH340</b> o <b>FTDI FT232RL</b>, Windows 11 lo reconoce automáticamente sin necesidad de este paso.</li>
+  </ol>
+</div>
+
+<h2>3. PASO 1 — Configurar la Estación RUIDE RTS-820A (Obligatorio la primera vez)</h2>
+<div class="alerta">
+  <b>⚠️ MUY IMPORTANTE:</b> La estación total <b>DEBE</b> tener exactamente estos 5 parámetros en su pantalla; de lo contrario llegarán símbolos ilegibles a la PC. Una vez guardados, quedan memorizados en el equipo.
+</div>
+<div class="caja">
+  <ol>
+    <li>Enciende la estación y pulsa <span class="tecla">MENU</span> → <b>3.Config</b> (tecla <span class="tecla">3</span>) → <b>5.Comu</b> (tecla <span class="tecla">5</span>).</li>
+    <li>Verás la pantalla <code>&lt;Comu&gt;</code>. Muévete con <code>▲</code>/<code>▼</code> y cambia cada valor con <code>◄</code>/<code>►</code> hasta que quede <b>exactamente así</b>:
+      <table>
+        <tr><th>Campo en la pantalla RUIDE</th><th>Valor OBLIGATORIO</th><th>Nota para dummies</th></tr>
+        <tr><td><b>Modo</b></td><td><b><code>Config</code></b></td><td><u>No</u> dejar en <code>Ruide</code> (si está en <code>Ruide</code> ignora los parámetros).</td></tr>
+        <tr><td><b>Baudio</b></td><td><b><code>9600</code></b></td><td>Velocidad estándar verificada.</td></tr>
+        <tr><td><b>Data</b></td><td><b><code>L:7</code></b></td><td>7 bits de datos. <u>No</u> usar <code>L:8</code> porque obliga paridad Impar y corrompe los caracteres en el adaptador USB.</td></tr>
+        <tr><td><b>Paridad</b></td><td><b><code>Par</code></b></td><td>Se selecciona automáticamente al poner <code>L:7</code> (equivale a <b><code>9600 7E1</code></b> en la PC).</td></tr>
+        <tr><td><b>Detener</b></td><td><b><code>1</code></b></td><td>1 bit de parada.</td></tr>
+      </table>
+    </li>
+    <li>Pulsa <span class="tecla-am">REC/ENT</span> para <b>guardar</b> la configuración y luego <span class="tecla-am">ESC</span> para volver al menú principal.</li>
+  </ol>
+</div>
+<div class="exito">
+  <b>Resumen verificado en equipo real:</b> Estación en <b><code>Modo: Config | 9600 | L:7 | Paridad: Par | Detener: 1</code></b> + PC en <b><code>9600 7E1 — RUIDE L:7 / Par</code></b> (ya seleccionado por defecto en la Pestaña 1). Entrega líneas limpias como <code>LB1,1005.742,1188.965,92.332,</code>.
+</div>
+
+<h2>4. PASO 2 — Poner la PC a ESCUCHAR (siempre ANTES de enviar)</h2>
+<div class="caja">
+  <ol>
+    <li>En la barra superior del programa elige la <b>Presa</b> (<i>Labrado</i>, <i>Chanlud</i> u otra).</li>
+    <li>En la pestaña <b>1. Bajada de Datos</b> verifica:
+      <ul>
+        <li><b>Puerto COM:</b> se selecciona automáticamente el adaptador USB (ej. <code>COM7</code>)</li>
+        <li><b>Perfil RUIDE:</b> <code>9600 7E1 — RUIDE L:7 / Par</code> <i>(ya viene por defecto, no hace falta tocarlo)</i></li>
+        <li><b>Fecha Campaña</b> y nombre de la campaña (ej. <code>261127LB</code>).</li>
+      </ul>
+    </li>
+    <li>Pulsa el botón verde <b>Conectar y Escuchar</b>. La PC limpiará pruebas anteriores y quedará esperando los datos.</li>
+  </ol>
+</div>
+
+<h2>5. PASO 3 — Cómo Escoger el Archivo (Trabajo) en la RUIDE y Enviarlo a la PC</h2>
+<div class="caja">
+  <p>En la RUIDE RTS-820A cada campaña se guarda como un <b>Trabajo</b> (archivo) dentro de la lista <code>MjorTrb</code> (ej. <code>261127LB</code>, <code>260814CH</code>, etc.). Si hay varios archivos guardados, puedes elegir exactamente cuál bajar de <b>dos maneras</b>:</p>
+  <ul>
+    <li><b>Opción A (recomendada — desde el menú de Trabajos):</b>
+      <ol>
+        <li>Pulsa <span class="tecla">MENU</span> → <b>1.Trabjo</b> (tecla <span class="tecla">1</span>). Verás la lista <code>MjorTrb</code> con todos los trabajos guardados (el activo tiene un asterisco <code>*</code>).</li>
+        <li>Muévete con las flechas <code>▲</code> / <code>▼</code> hasta señalar el archivo que deseas bajar a la PC.</li>
+        <li>Pulsa <span class="tecla-am">REC/ENT</span> para activarlo (verás que queda seleccionado con <code>*</code>) y luego <span class="tecla-am">ESC</span> para volver al menú principal.</li>
+      </ol>
+    </li>
+    <li><b>Opción B (directamente dentro de Envío de Datos):</b>
+      <ol>
+        <li>Pulsa <span class="tecla">MENU</span> → <b>5.Comu</b> (<span class="tecla">5</span>) → <b>1.EnvDat</b> (<span class="tecla">1</span>).</li>
+        <li>Mira la primera línea <b><code>Trabjo:</code></b> en la pantalla <code>&lt;EnvDato&gt;</code>. Si <u>no</u> es el archivo que quieres bajar, pulsa la tecla blanca <b><code>MSR1</code></b> (justo debajo de la etiqueta <b><code>Trabjo</code></b> en la esquina inferior izquierda de la pantalla).</li>
+        <li>En la lista <code>MjorTrb</code> elige tu archivo con <code>▲</code> / <code>▼</code> y pulsa <span class="tecla-am">REC/ENT</span>. Confirmarás que <code>Trabjo:</code> ya muestra el nombre correcto.</li>
+      </ol>
+    </li>
+  </ul>
+  <p><b>Una vez seleccionado el archivo en <code>&lt;EnvDato&gt;</code>:</b></p>
+  <ol>
+    <li>Verifica los 3 campos en pantalla:
+      <ul>
+        <li><b>Trabjo:</b> el archivo que acabas de escoger (ej. <code>261127LB</code>).</li>
+        <li><b>Frmt:</b> dejar en <b><code>Ruide</code></b>.</li>
+        <li><b>Datos:</b> elegir <b><code>DatosXYZ</code></b> (para bajar coordenadas E, N, Z listas para el análisis de presas).</li>
+      </ul>
+    </li>
+    <li>Pulsa <span class="tecla-am">REC/ENT</span> para iniciar la transmisión. Verás llegar todas las líneas en tiempo real en el cuadro izquierdo de la PC.</li>
+  </ol>
+  <p><i>💡 ¿Vas a bajar varios archivos seguidos?</i> Al terminar el primero pulsa <b>Detener</b> y <b>Registrar en Histórico de Presa</b>; luego actualiza la <b>Presa / Fecha Campaña</b> si corresponde, pulsa otra vez <b>Conectar y Escuchar</b> (limpia automáticamente la descarga anterior) y repite eligiendo el siguiente trabajo en la RUIDE.</p>
+</div>
+
+<h2>6. PASO 4 — Organizar, Guardar, Convertir a UTM y Analizar Deformaciones</h2>
+<div class="exito">
+  <ol>
+    <li>Al terminar el envío en la estación, pulsa <b>Detener</b> en la PC. El programa parseará y ordenará automáticamente todos los puntos en la tabla derecha (<code>Punto | Código | Este | Norte | Cota</code>).</li>
+    <li>Pulsa <b>Registrar en Histórico de Presa</b> para añadir la campaña a <code>historico_topografico.csv</code> (y guardar respaldo crudo).</li>
+    <li>Pulsa <b>Exportar TXT + CSV + DXF 3D</b> si quieres los archivos listos para Excel, QGIS o AutoCAD.</li>
+    <li>Abre la pestaña <b>2. Análisis de Deformaciones</b> para comparar Época 0 vs. Época actual (ΔE, ΔN, ΔH y asentamiento ΔZ en mm), la pestaña <b>3. Gráficos</b> para ver vectores en planta y evolución temporal, y la pestaña <b>4. Conversión a UTM (Ecuador)</b> para proyectar a UTM WGS84 (<code>EPSG:32717</code>) y exportar CSV, DXF 3D UTM o KML para Google Earth.</li>
+  </ol>
+</div>
+
+<h2>7. Carga desde la PC hacia la RUIDE (<code>2.Carg XYZ</code>, <code>3.ListPT</code> y <code>4.ListCod</code>)</h2>
+<div class="caja">
+  <p>En el menú <b><code>5.Comu</code></b> de la estación, además de <code>1.EnvDat</code> (bajar datos a la PC), existen <b>3 opciones de carga (PC → Estación)</b> integradas en el botón naranja <b>Subir a RUIDE (PC → Estación)</b> de la Pestaña 1. Así es como ayudan en el monitoreo de presas:</p>
+  <table>
+    <tr><th>Opción en RUIDE</th><th>Qué sube desde la PC</th><th>Cómo ayuda en el control de presas</th></tr>
+    <tr>
+      <td><b><code>2.Carg XYZ</code></b><br><i>(Coordenadas)</i></td>
+      <td>Lista de puntos <code>PT,E,N,Z,CD</code> de la tabla actual (ej. base fija <code>LB</code> e hitos de Época 0).</td>
+      <td><b>1) Estacionamiento sin errores de tipeo:</b> evitas digitar coordenadas de la base y referencia en campo.<br><b>2) Replanteo (<code>S-O</code>) y control en sitio:</b> permite ubicar hitos tapados por vegetación o verificar en el momento si un hito se movió.</td>
+    </tr>
+    <tr>
+      <td><b><code>3.ListPT</code></b><br><i>(Lista de Puntos — <code>POINT.LST</code>)</i></td>
+      <td>Catálogo ordenado con los nombres exactos de tus hitos (ej. <code>LB</code>, <code>LB1</code>…<code>LB23</code>).</td>
+      <td><b>Evita inconsistencias de nombres en campo:</b> en vez de tipear cada nombre a mano (donde a veces alguien escribe <code>LB01</code> o <code>LB-1</code> y rompe el cruce histórico), el operador solo elige el hito de la lista en la estación.</td>
+    </tr>
+    <tr>
+      <td><b><code>4.ListCod</code></b><br><i>(Lista de Códigos — <code>CODE.LST</code>)</i></td>
+      <td>Diccionario estandarizado por capas (<code>CONTROL_PRESA</code>: <code>BASE</code>, <code>REF</code>, <code>HITO</code>, <code>CORO</code>…; <code>OBRAS_HIDRAULICAS</code>: <code>VERT</code>, <code>PIEZ</code>, <code>FILT</code>…).</td>
+      <td><b>Estandariza campañas y filtros automáticos:</b> todos los operadores usan exactamente los mismos códigos, lo que permite filtrar hitos, coronación, piezómetros o drenes automáticamente al bajar los datos.</td>
+    </tr>
+  </table>
+  <p><b>Pasos para subir cualquiera de las 3 opciones (siempre en <code>Modo: Config | 9600 | L:7 | Par | 1</code>):</b></p>
+  <ol>
+    <li><b>Solo para <code>2.Carg XYZ</code>:</b> en la estación elige o crea primero el trabajo destino en <span class="tecla">MENU</span> → <b>1.Trabjo</b> (<code>MjorTrb</code>), ya que las coordenadas se guardarán dentro del trabajo activo (<code>*</code>).</li>
+    <li>En la <b>estación RUIDE</b> entra a <span class="tecla">MENU</span> → <b>5.Comu</b> (<span class="tecla">5</span>) y elige <b><code>2.Carg XYZ</code></b>, <b><code>3.ListPT</code></b> o <b><code>4.ListCod</code></b> → pulsa <span class="tecla-am">REC/ENT</span> para que la estación quede <b>esperando recibir</b>.</li>
+    <li>En la <b>PC</b> (Pestaña 1), pulsa el botón naranja <b>Subir a RUIDE (PC → Estación)</b> y elige la misma opción.</li>
+    <li>En <code>3.ListPT</code> y <code>4.ListCod</code> podrás revisar o editar la lista antes de pulsar <b>Enviar ahora a RUIDE</b> (y también guardar una copia <code>.lst</code>).</li>
+  </ol>
+  <p><i>💡 ¿Quieres editar códigos (<code>BASE</code>, <code>HITO</code>, <code>CORO</code>…) o armar el archivo tomando como base una campaña previa (ej. Labrado)?</i> Abre la pestaña <b>5. Preparar Subida (RUIDE)</b>, edita directamente la tabla de puntos y códigos, revisa la vista previa exacta del archivo y súbelo o genera el paquete completo en disco.</p>
+</div>
+
+<h2>8. Flujo Recomendado de Preparación de Campaña (Oficina → Campo → Oficina)</h2>
+<div class="exito">
+  <p>Puedes preparar toda la campaña de <b>Labrado</b> o <b>Chanlud</b> el día anterior en oficina y salir a campo únicamente a estacionar y levantar:</p>
+  <ol>
+    <li><b>Día anterior en oficina (Preparación):</b>
+      <ul>
+        <li>En la RUIDE crea un trabajo nuevo en <span class="tecla">MENU</span> → <b>1.Trabjo</b> (ej. <code>261215LB</code> o <code>261215CH</code>) y déjalo activo (<code>*</code>).</li>
+        <li>En la PC abre la pestaña <b>5. Preparar Subida (RUIDE)</b>, selecciona la presa, carga la campaña base (o tus coordenadas UTM de Pestaña 4) y asigna los códigos (<code>BASE</code>, <code>REF</code>, <code>HITO</code>, <code>CORO</code>… o pulsa <b>Auto BASE / HITO</b>).</li>
+        <li>Pulsa <b>Generar Paquete de Campaña (Todos)</b> si deseas guardar en disco los 4 archivos listos (<code>Solo BASE/REF</code>, <code>Completo Replanteo</code>, <code>POINT.LST</code> y <code>CODE.LST</code>).</li>
+        <li><b>Subida recomendada al trabajo nuevo de medición:</b>
+          <ul>
+            <li>Sube en <b><code>2A. Carg XYZ — Solo BASE y REF</code></b> únicamente los puntos fijos de estacionamiento (<code>BASE</code> y <code>REF</code>). <i>¿Por qué solo BASE y REF?</i> Porque si subes también las coordenadas viejas de todos los hitos al mismo trabajo de medición, la estación avisará de "punto duplicado" cuando vuelvas a medir <code>LB1</code>…<code>LB23</code>. Si necesitas replantear hitos tapados (<code>S-O</code>), sube el archivo <code>2B. Completo</code> en un trabajo separado de referencia.</li>
+            <li>Sube <b><code>3. ListPT (POINT.LST)</code></b> con los nombres exactos de los hitos y <b><code>4. ListCod (CODE.LST)</code></b> con los códigos. Ambos quedan guardados en la memoria del equipo y solo debes actualizarlos si cambian los hitos o códigos.</li>
+          </ul>
+        </li>
+        <li><i>Consejo la primera vez:</i> haz una prueba rápida en oficina creando un trabajo <code>PRUEBA01</code> en la RUIDE y subiendo los archivos para confirmar que el equipo los recibe sin errores antes de viajar a la presa.</li>
+      </ul>
+    </li>
+    <li><b>En campo (Solo levantar):</b>
+      <ul>
+        <li>Enciende la RUIDE, verifica el trabajo activo (<code>*</code>), estaciona llamando a tu <code>BASE</code> y <code>REF</code> ya cargados (sin digitar coordenadas) y mide cada hito eligiendo su nombre y código desde las listas precargadas.</li>
+      </ul>
+    </li>
+    <li><b>De regreso en oficina (Análisis automático):</b>
+      <ul>
+        <li>Descarga el trabajo en la <b>Pestaña 1</b> (<code>9600 7E1</code>), pulsa <b>Registrar en Histórico de Presa</b> y revisa al instante <b>Pestaña 2</b> (deformaciones en mm), <b>Pestaña 3</b> (gráficos) y <b>Pestaña 4</b> (UTM Ecuador <code>EPSG:32717</code> y KML Google Earth).</li>
+      </ul>
+    </li>
+  </ol>
+</div>
+
+<h2>9. Solución Rápida de Problemas</h2>
+<table>
+  <tr><th>Síntoma</th><th>Causa probable</th><th>Solución</th></tr>
+  <tr><td>No llega ninguna línea</td><td>Se envió antes de pulsar <i>Conectar y Escuchar</i> o puerto COM incorrecto</td><td>Verifica el COM (ej. <code>COM7</code>), pulsa primero <b>Conectar y Escuchar</b> y vuelve a enviar desde <code>5.Comu → 1.EnvDat</code>.</td></tr>
+  <tr><td>Llegan caracteres raros (<code>JÅ1‚6“...</code> o <code>NÅ±...</code>)</td><td>La estación sigue en <code>Modo: Ruide</code> o en <code>Data: L:8 / Impar</code></td><td>En la estación entra a <b><code>MENU → 3.Config → 5.Comu</code></b>, pon <b><code>Modo: Config | Baudio: 9600 | Data: L:7 | Paridad: Par | Detener: 1</code></b>, guarda con <b><code>REC/ENT</code></b> y deja la PC en <b><code>9600 7E1 — RUIDE L:7 / Par</code></b>.</td></tr>
+  <tr><td>No aparece el puerto COM en la lista</td><td>Driver Prolific de Windows 11 bloqueando el chip <code>PL2303HXA</code></td><td>Revisa el <b>Apartado del Driver</b> en el Paso 0 y selecciona la versión <code>3.3.2.105 [27/10/2008]</code> en el Administrador de dispositivos.</td></tr>
+  <tr><td>Llegan líneas pero la tabla sale vacía</td><td>Se eligió <code>Datos: DatosCRUD</code> en vez de <code>DatosXYZ</code></td><td>En <code>5.Comu → 1.EnvDat</code> cambia <b>Datos</b> a <b><code>DatosXYZ</code></b> y vuelve a enviar.</td></tr>
+</table>
+</body>
+</html>

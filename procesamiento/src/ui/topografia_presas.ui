@@ -1,0 +1,1002 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VentanaTopografiaPresas</class>
+ <widget class="QMainWindow" name="VentanaTopografiaPresas">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1280</width>
+    <height>760</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Análisis Topográfico y Auscultación de Presas — RUIDE RTS-822A (RSA)</string>
+  </property>
+  <widget class="QWidget" name="widget_central">
+   <layout class="QVBoxLayout" name="layout_raiz">
+    <property name="spacing"><number>6</number></property>
+    <property name="leftMargin"><number>6</number></property>
+    <property name="topMargin"><number>6</number></property>
+    <property name="rightMargin"><number>6</number></property>
+    <property name="bottomMargin"><number>6</number></property>
+    <item>
+     <layout class="QHBoxLayout" name="barra_directorio">
+      <item>
+       <widget class="QLabel" name="lbl_dir_base">
+        <property name="text">
+         <string>&lt;b&gt;Carpeta Base Topografía:&lt;/b&gt;</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLineEdit" name="txt_dir_base">
+        <property name="toolTip">
+         <string>Carpeta raíz donde se almacena el histórico de campañas topográficas por presa</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btn_elegir_dir_base">
+        <property name="text">
+         <string>Cambiar carpeta...</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="lbl_presa_activa">
+        <property name="text">
+         <string>&lt;b&gt;Presa:&lt;/b&gt;</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QComboBox" name="cmb_presa">
+        <property name="editable">
+         <bool>true</bool>
+        </property>
+        <property name="minimumSize">
+         <size><width>130</width><height>0</height></size>
+        </property>
+        <item><property name="text"><string>Labrado</string></property></item>
+        <item><property name="text"><string>Chanlud</string></property></item>
+        <item><property name="text"><string>Otra</string></property></item>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <widget class="QTabWidget" name="pestanas_principales">
+      <property name="currentIndex"><number>0</number></property>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 1: BAJADA DE DATOS (RUIDE RTS-822A)                     -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_bajada">
+       <attribute name="title">
+        <string>1. Bajada de Datos (RUIDE RTS-820A)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_bajada">
+        <item>
+         <widget class="QGroupBox" name="grupo_conexion_serie">
+          <property name="title">
+           <string>Conexión Serie RS-232 (RUIDE RTS-820A)</string>
+          </property>
+          <layout class="QGridLayout" name="grid_conexion">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_puerto">
+             <property name="text"><string>&lt;b&gt;Puerto COM:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="1" colspan="2">
+            <widget class="QComboBox" name="cmb_puerto">
+             <property name="minimumSize"><size><width>260</width><height>0</height></size></property>
+             <property name="toolTip"><string>Puerto COM del adaptador USB-RS232 (selecciona automáticamente Prolific/CH340/FTDI)</string></property>
+            </widget>
+           </item>
+           <item row="0" column="3">
+            <widget class="QPushButton" name="btn_refrescar">
+             <property name="text"><string>Actualizar COM</string></property>
+            </widget>
+           </item>
+           <item row="0" column="4">
+            <widget class="QLabel" name="lbl_perfil">
+             <property name="text"><string>&lt;b&gt;Perfil RUIDE:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="5" colspan="2">
+            <widget class="QComboBox" name="cmb_perfil_ruide">
+             <property name="minimumSize"><size><width>220</width><height>0</height></size></property>
+             <property name="toolTip"><string>Combinación exacta de velocidad y paridad según 3.Config -&gt; 5.Comu en tu RUIDE RTS-820A</string></property>
+             <item><property name="text"><string>9600 7E1 — RUIDE L:7 / Par</string></property></item>
+             <item><property name="text"><string>9600 8O1 — RUIDE L:8 / Impar</string></property></item>
+             <item><property name="text"><string>9600 8N1 — Estándar 9600</string></property></item>
+             <item><property name="text"><string>4800 8N1 — Estándar 4800</string></property></item>
+             <item><property name="text"><string>4800 7E1 — RUIDE L:7 / Par (4800)</string></property></item>
+             <item><property name="text"><string>4800 8O1 — RUIDE L:8 / Impar (4800)</string></property></item>
+             <item><property name="text"><string>19200 8N1 — Estándar 19200</string></property></item>
+             <item><property name="text"><string>19200 7E1 — RUIDE L:7 / Par (19200)</string></property></item>
+             <item><property name="text"><string>19200 8O1 — RUIDE L:8 / Impar (19200)</string></property></item>
+             <item><property name="text"><string>38400 8N1 — Estándar 38400</string></property></item>
+             <item><property name="text"><string>38400 7E1 — RUIDE L:7 / Par (38400)</string></property></item>
+             <item><property name="text"><string>2400 8N1 — Estándar 2400</string></property></item>
+             <item><property name="text"><string>1200 8N1 — Estándar 1200</string></property></item>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_fecha_campana">
+             <property name="text"><string>&lt;b&gt;Fecha Campaña:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QDateEdit" name="selector_fecha_campana">
+             <property name="calendarPopup"><bool>true</bool></property>
+             <property name="displayFormat"><string>yyyy-MM-dd</string></property>
+            </widget>
+           </item>
+           <item row="1" column="2" colspan="2">
+            <widget class="QPushButton" name="btn_conectar">
+             <property name="styleSheet">
+              <string>font-weight: bold; background-color: #15803d; color: white; padding: 5px 12px;</string>
+             </property>
+             <property name="text"><string>Conectar y Escuchar</string></property>
+            </widget>
+           </item>
+           <item row="1" column="4">
+            <widget class="QPushButton" name="btn_detener">
+             <property name="enabled"><bool>false</bool></property>
+             <property name="text"><string>Detener</string></property>
+            </widget>
+           </item>
+           <item row="1" column="5" colspan="2">
+            <widget class="QPushButton" name="btn_abrir_archivo">
+             <property name="text"><string>Importar archivo (.txt/.dat/.sdr/.csv)</string></property>
+            </widget>
+           </item>
+           <item row="2" column="0" colspan="7">
+            <widget class="QLabel" name="lbl_recordatorio_ruide">
+             <property name="styleSheet">
+              <string>background-color: #fffbeb; border: 1px solid #f59e0b; border-left: 5px solid #d97706; border-radius: 4px; padding: 6px 10px; color: #1e293b; font-size: 9pt;</string>
+             </property>
+             <property name="wordWrap"><bool>true</bool></property>
+             <property name="text">
+              <string>&lt;b&gt;Guía rápida (antes de descargar):&lt;/b&gt; &lt;b&gt;1)&lt;/b&gt; En la estación RUIDE entra a &lt;b&gt;MENU → 3.Config → 5.Comu&lt;/b&gt; y deja exactamente: &lt;b&gt;Modo: Config&lt;/b&gt; | &lt;b&gt;Baudio: 9600&lt;/b&gt; | &lt;b&gt;Data: L:7&lt;/b&gt; | &lt;b&gt;Paridad: Par&lt;/b&gt; | &lt;b&gt;Detener: 1&lt;/b&gt; → &lt;b&gt;REC/ENT&lt;/b&gt; &lt;i&gt;(no usar Modo: Ruide ni L:8)&lt;/i&gt;. &lt;b&gt;2)&lt;/b&gt; En esta PC pulsa &lt;b&gt;Conectar y Escuchar&lt;/b&gt; (dejar perfil en &lt;b&gt;9600 7E1&lt;/b&gt;). &lt;b&gt;3)&lt;/b&gt; En la estación ve a &lt;b&gt;MENU → 5.Comu → 1.EnvDat&lt;/b&gt;; si hay varios archivos, elige cuál bajar pulsando la tecla blanda &lt;b&gt;Trabjo (MSR1)&lt;/b&gt; o antes en &lt;b&gt;MENU → 1.Trabjo&lt;/b&gt;; verifica &lt;b&gt;Frmt: Ruide&lt;/b&gt; y &lt;b&gt;Datos: DatosXYZ&lt;/b&gt; → pulsa &lt;b&gt;REC/ENT&lt;/b&gt;.</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_bajada">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+          <widget class="QWidget" name="panel_crudo">
+           <layout class="QVBoxLayout" name="layout_crudo">
+            <property name="leftMargin"><number>2</number></property>
+            <property name="topMargin"><number>2</number></property>
+            <property name="rightMargin"><number>2</number></property>
+            <property name="bottomMargin"><number>2</number></property>
+            <item>
+             <widget class="QLabel" name="lbl_crudo">
+              <property name="text"><string>&lt;b&gt;Datos Crudos (RS-232 / Archivo):&lt;/b&gt;</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPlainTextEdit" name="txt_crudo">
+              <property name="placeholderText">
+               <string>Aquí aparecerán los datos enviados por la RUIDE RTS-820A en tiempo real. También puedes abrir un archivo crudo o pegar filas y pulsar 'Procesar y Organizar'.</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="layout_btn_crudo">
+              <item>
+               <widget class="QPushButton" name="btn_procesar">
+                <property name="styleSheet">
+                 <string>font-weight: bold; background-color: #1d4ed8; color: white; padding: 5px 10px;</string>
+                </property>
+                <property name="text"><string>Procesar y Organizar</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_limpiar">
+                <property name="text"><string>Limpiar</string></property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="panel_tabla_bajada">
+           <layout class="QVBoxLayout" name="layout_tabla_bajada">
+            <property name="leftMargin"><number>2</number></property>
+            <property name="topMargin"><number>2</number></property>
+            <property name="rightMargin"><number>2</number></property>
+            <property name="bottomMargin"><number>2</number></property>
+            <item>
+             <layout class="QHBoxLayout" name="layout_filtros_bajada">
+              <item>
+               <widget class="QLabel" name="lbl_filtro_cod">
+                <property name="text"><string>&lt;b&gt;Código:&lt;/b&gt;</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QComboBox" name="cmb_filtro_codigo">
+                <item><property name="text"><string>TODOS</string></property></item>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_orden">
+                <property name="text"><string>&lt;b&gt;Orden:&lt;/b&gt;</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QComboBox" name="cmb_orden">
+                <item><property name="text"><string>Número de Punto (natural)</string></property></item>
+                <item><property name="text"><string>Código y Punto</string></property></item>
+                <item><property name="text"><string>Orden original</string></property></item>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_dedup">
+                <property name="text"><string>Eliminar duplicados</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_promediar_repetidos">
+                <property name="toolTip"><string>Agrupa y promedia lecturas repetidas en el mismo hito (ej. 3 disparos LB1/LB2/LB3) mostrando la dispersión en mm</string></property>
+                <property name="text"><string>Promediar lecturas repetidas</string></property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <widget class="QTableWidget" name="tabla_puntos">
+              <property name="alternatingRowColors"><bool>true</bool></property>
+              <property name="columnCount"><number>6</number></property>
+              <column><property name="text"><string>Punto</string></property></column>
+              <column><property name="text"><string>Código</string></property></column>
+              <column><property name="text"><string>Este (X) [m]</string></property></column>
+              <column><property name="text"><string>Norte (Y) [m]</string></property></column>
+              <column><property name="text"><string>Cota (Z) [m]</string></property></column>
+              <column><property name="text"><string>Formato</string></property></column>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_resumen">
+              <property name="styleSheet"><string>color: #1e293b; font-weight: bold;</string></property>
+              <property name="text"><string>Puntos procesados: 0</string></property>
+             </widget>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="layout_guardar_bajada">
+              <item>
+               <widget class="QLabel" name="lbl_proyecto">
+                <property name="text"><string>&lt;b&gt;Campaña:&lt;/b&gt;</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLineEdit" name="txt_proyecto"/>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_registrar_historico">
+                <property name="styleSheet">
+                 <string>font-weight: bold; background-color: #0369a1; color: white; padding: 5px 10px;</string>
+                </property>
+                <property name="text"><string>Registrar en Histórico de Presa</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_subir_estacion">
+                <property name="styleSheet">
+                 <string>font-weight: bold; background-color: #b45309; color: white; padding: 5px 10px;</string>
+                </property>
+                <property name="toolTip">
+                 <string>Envía información desde la PC hacia la RUIDE RTS-820A: 2.Carg XYZ (coordenadas), 3.ListPT (lista de nombres de hitos) o 4.ListCod (lista de códigos de presa)</string>
+                </property>
+                <property name="text"><string>Subir a RUIDE (PC → Estación)</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_guardar_paquete">
+                <property name="styleSheet">
+                 <string>font-weight: bold; background-color: #0f766e; color: white; padding: 5px 10px;</string>
+                </property>
+                <property name="text"><string>Exportar TXT + CSV + DXF 3D</string></property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </widget>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 2: ANÁLISIS DE DEFORMACIONES (PRESAS)                   -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_deformaciones">
+       <attribute name="title">
+        <string>2. Análisis de Deformaciones (Presas)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_def">
+        <item>
+         <widget class="QGroupBox" name="grupo_comparacion">
+          <property name="title">
+           <string>Comparación de Campañas (Época Base vs. Época Actual) y Umbrales de Alerta</string>
+          </property>
+          <layout class="QGridLayout" name="grid_comparacion">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_camp_base">
+             <property name="text"><string>&lt;b&gt;Campaña Base (Época 0):&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QComboBox" name="cmb_campana_base">
+             <property name="minimumSize"><size><width>200</width><height>0</height></size></property>
+            </widget>
+           </item>
+           <item row="0" column="2">
+            <widget class="QLabel" name="lbl_camp_actual">
+             <property name="text"><string>&lt;b&gt;Campaña Comparar (Época t):&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="3">
+            <widget class="QComboBox" name="cmb_campana_actual">
+             <property name="minimumSize"><size><width>200</width><height>0</height></size></property>
+            </widget>
+           </item>
+           <item row="0" column="4">
+            <widget class="QPushButton" name="btn_calcular_def">
+             <property name="styleSheet">
+              <string>font-weight: bold; background-color: #1d4ed8; color: white; padding: 5px 12px;</string>
+             </property>
+             <property name="text"><string>Calcular Deformaciones</string></property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_umbral_dh">
+             <property name="text"><string>&lt;b&gt;Alerta ΔH [mm]:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QDoubleSpinBox" name="spin_alerta_dh">
+             <property name="decimals"><number>1</number></property>
+             <property name="maximum"><double>10000.0</double></property>
+             <property name="singleStep"><double>2.0</double></property>
+             <property name="value"><double>15.0</double></property>
+             <property name="toolTip"><string>Umbral de alerta para desplazamiento horizontal resultante ΔH en milímetros</string></property>
+            </widget>
+           </item>
+           <item row="1" column="2">
+            <widget class="QLabel" name="lbl_umbral_dz">
+             <property name="text"><string>&lt;b&gt;Alerta |ΔZ| [mm]:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="1" column="3">
+            <widget class="QDoubleSpinBox" name="spin_alerta_dz">
+             <property name="decimals"><number>1</number></property>
+             <property name="maximum"><double>10000.0</double></property>
+             <property name="singleStep"><double>2.0</double></property>
+             <property name="value"><double>10.0</double></property>
+             <property name="toolTip"><string>Umbral de alerta para asentamiento / desplazamiento vertical |ΔZ| en milímetros</string></property>
+            </widget>
+           </item>
+           <item row="1" column="4">
+            <widget class="QPushButton" name="btn_exportar_def">
+             <property name="styleSheet">
+              <string>font-weight: bold; background-color: #0f766e; color: white; padding: 5px 12px;</string>
+             </property>
+             <property name="text"><string>Exportar Análisis (CSV + DXF Vectores)</string></property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="tabla_deformaciones">
+          <property name="alternatingRowColors"><bool>true</bool></property>
+          <property name="columnCount"><number>10</number></property>
+          <column><property name="text"><string>Hito / Punto</string></property></column>
+          <column><property name="text"><string>Código</string></property></column>
+          <column><property name="text"><string>E₀ [m]</string></property></column>
+          <column><property name="text"><string>N₀ [m]</string></property></column>
+          <column><property name="text"><string>Z₀ [m]</string></property></column>
+          <column><property name="text"><string>ΔE [mm]</string></property></column>
+          <column><property name="text"><string>ΔN [mm]</string></property></column>
+          <column><property name="text"><string>ΔH [mm]</string></property></column>
+          <column><property name="text"><string>ΔZ [mm]</string></property></column>
+          <column><property name="text"><string>Estado</string></property></column>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="lbl_resumen_def">
+          <property name="styleSheet"><string>color: #1e293b; font-weight: bold;</string></property>
+          <property name="text"><string>Registre al menos dos campañas para comparar desplazamientos y asentamientos.</string></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 3: GRÁFICOS DE AUSCULTACIÓN                             -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_graficos">
+       <attribute name="title">
+        <string>3. Gráficos (Planta, Vectores y Evolución)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_graf">
+        <item>
+         <layout class="QHBoxLayout" name="barra_graficos">
+          <item>
+           <widget class="QLabel" name="lbl_tipo_graf">
+            <property name="text"><string>&lt;b&gt;Vista:&lt;/b&gt;</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="cmb_tipo_grafico">
+            <item><property name="text"><string>Planta + Vectores de Desplazamiento (ΔH)</string></property></item>
+            <item><property name="text"><string>Barras Comparativas (ΔH y Asentamiento ΔZ)</string></property></item>
+            <item><property name="text"><string>Evolución Temporal de un Hito</string></property></item>
+            <item><property name="text"><string>Formato Informe ELECAUSTRO (E-O/N-S + Vertical)</string></property></item>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_hito_serie">
+            <property name="text"><string>&lt;b&gt;Hito:&lt;/b&gt;</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="cmb_hito_serie">
+            <property name="minimumSize"><size><width>110</width><height>0</height></size></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_escala_vec">
+            <property name="text"><string>&lt;b&gt;Escala vectores (×):&lt;/b&gt;</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QDoubleSpinBox" name="spin_escala_vectores">
+            <property name="decimals"><number>0</number></property>
+            <property name="minimum"><double>1.0</double></property>
+            <property name="maximum"><double>50000.0</double></property>
+            <property name="singleStep"><double>100.0</double></property>
+            <property name="value"><double>500.0</double></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_actualizar_grafico">
+            <property name="text"><string>Actualizar Gráfico</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_exportar_grafico_vec">
+            <property name="styleSheet">
+             <string>font-weight: bold; background-color: #0f766e; color: white; padding: 4px 10px;</string>
+            </property>
+            <property name="text"><string>Exportar Vectorial (SVG / PDF)</string></property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QWidget" name="contenedor_grafico_topo">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+            <horstretch>0</horstretch><verstretch>1</verstretch>
+           </sizepolicy>
+          </property>
+          <layout class="QVBoxLayout" name="layout_grafico_topo">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 4: CONVERSIÓN A UTM (ECUADOR - WGS84)                   -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_utm">
+       <attribute name="title">
+        <string>4. Conversión a UTM (Ecuador)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_utm">
+        <item>
+         <widget class="QGroupBox" name="grupo_config_utm">
+          <property name="title">
+           <string>Georreferenciación Local → UTM WGS84 (Ecuador)</string>
+          </property>
+          <layout class="QGridLayout" name="grid_utm">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_fuente_utm">
+             <property name="text"><string>&lt;b&gt;Datos a convertir:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="1" colspan="2">
+            <widget class="QComboBox" name="cmb_fuente_utm">
+             <property name="toolTip"><string>Elija si convertir la tabla actual de la Pestaña 1 o una campaña guardada en el histórico</string></property>
+            </widget>
+           </item>
+           <item row="0" column="3">
+            <widget class="QLabel" name="lbl_zona_utm">
+             <property name="text"><string>&lt;b&gt;Zona UTM:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="4" colspan="3">
+            <widget class="QComboBox" name="cmb_zona_utm">
+             <property name="toolTip"><string>Sistema de referencia UTM WGS84 para Ecuador (por defecto Zona 17S — Azuay/Cuenca/Labrado/Chanlud)</string></property>
+             <item><property name="text"><string>UTM 17S — WGS84 (EPSG:32717) · Ecuador Sur / Azuay</string></property></item>
+             <item><property name="text"><string>UTM 17N — WGS84 (EPSG:32617) · Ecuador Norte</string></property></item>
+             <item><property name="text"><string>UTM 18S — WGS84 (EPSG:32718) · Oriente Sur</string></property></item>
+             <item><property name="text"><string>UTM 18N — WGS84 (EPSG:32618) · Oriente Norte</string></property></item>
+             <item><property name="text"><string>UTM 15S — WGS84 (EPSG:32715) · Galápagos Sur</string></property></item>
+             <item><property name="text"><string>UTM 15N — WGS84 (EPSG:32615) · Galápagos Norte</string></property></item>
+            </widget>
+           </item>
+           <item row="0" column="7">
+            <widget class="QCheckBox" name="chk_usar_p2">
+             <property name="toolTip"><string>Activa el ajuste Helmert 2D con 2 puntos de control para calcular automáticamente la rotación y el factor de escala</string></property>
+             <property name="text"><string>Usar 2do punto (Helmert 2D)</string></property>
+            </widget>
+           </item>
+
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_p1">
+             <property name="text"><string>&lt;b&gt;Punto 1 (Base):&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QComboBox" name="cmb_p1_local">
+             <property name="editable"><bool>true</bool></property>
+             <property name="toolTip"><string>Nombre del punto base en las mediciones locales (ej. LB)</string></property>
+            </widget>
+           </item>
+           <item row="1" column="2">
+            <widget class="QLabel" name="lbl_p1_e">
+             <property name="text"><string>Este UTM (m):</string></property>
+            </widget>
+           </item>
+           <item row="1" column="3">
+            <widget class="QDoubleSpinBox" name="spn_p1_e">
+             <property name="decimals"><number>4</number></property>
+             <property name="minimum"><double>0.0</double></property>
+             <property name="maximum"><double>1000000.0</double></property>
+             <property name="value"><double>0.0</double></property>
+            </widget>
+           </item>
+           <item row="1" column="4">
+            <widget class="QLabel" name="lbl_p1_n">
+             <property name="text"><string>Norte UTM (m):</string></property>
+            </widget>
+           </item>
+           <item row="1" column="5">
+            <widget class="QDoubleSpinBox" name="spn_p1_n">
+             <property name="decimals"><number>4</number></property>
+             <property name="minimum"><double>0.0</double></property>
+             <property name="maximum"><double>10000000.0</double></property>
+             <property name="value"><double>0.0</double></property>
+            </widget>
+           </item>
+           <item row="1" column="6">
+            <widget class="QDoubleSpinBox" name="spn_p1_z">
+             <property name="prefix"><string>Z: </string></property>
+             <property name="suffix"><string> m</string></property>
+             <property name="decimals"><number>3</number></property>
+             <property name="minimum"><double>-500.0</double></property>
+             <property name="maximum"><double>7000.0</double></property>
+             <property name="value"><double>0.0</double></property>
+             <property name="toolTip"><string>Elevación real del Punto 1 en metros sobre el nivel del mar (m s.n.m.)</string></property>
+            </widget>
+           </item>
+           <item row="1" column="7">
+            <widget class="QPushButton" name="btn_p1_latlon">
+             <property name="toolTip"><string>Ingresar Latitud y Longitud WGS84 (ej. desde GPS) para calcular automáticamente Este y Norte UTM</string></property>
+             <property name="text"><string>Desde Lat/Lon GPS…</string></property>
+            </widget>
+           </item>
+
+           <item row="2" column="0">
+            <widget class="QLabel" name="lbl_p2">
+             <property name="text"><string>&lt;b&gt;Punto 2 (Ref.):&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QComboBox" name="cmb_p2_local">
+             <property name="enabled"><bool>false</bool></property>
+             <property name="editable"><bool>true</bool></property>
+             <property name="toolTip"><string>Segundo punto con coordenadas UTM conocidas para calcular rotación y escala</string></property>
+            </widget>
+           </item>
+           <item row="2" column="2">
+            <widget class="QLabel" name="lbl_p2_e">
+             <property name="text"><string>Este UTM 2:</string></property>
+            </widget>
+           </item>
+           <item row="2" column="3">
+            <widget class="QDoubleSpinBox" name="spn_p2_e">
+             <property name="enabled"><bool>false</bool></property>
+             <property name="decimals"><number>4</number></property>
+             <property name="minimum"><double>0.0</double></property>
+             <property name="maximum"><double>1000000.0</double></property>
+             <property name="value"><double>0.0</double></property>
+            </widget>
+           </item>
+           <item row="2" column="4">
+            <widget class="QLabel" name="lbl_p2_n">
+             <property name="text"><string>Norte UTM 2:</string></property>
+            </widget>
+           </item>
+           <item row="2" column="5">
+            <widget class="QDoubleSpinBox" name="spn_p2_n">
+             <property name="enabled"><bool>false</bool></property>
+             <property name="decimals"><number>4</number></property>
+             <property name="minimum"><double>0.0</double></property>
+             <property name="maximum"><double>10000000.0</double></property>
+             <property name="value"><double>0.0</double></property>
+            </widget>
+           </item>
+           <item row="2" column="6">
+            <widget class="QDoubleSpinBox" name="spn_rotacion_deg">
+             <property name="prefix"><string>θ: </string></property>
+             <property name="suffix"><string> °</string></property>
+             <property name="decimals"><number>6</number></property>
+             <property name="minimum"><double>-360.0</double></property>
+             <property name="maximum"><double>360.0</double></property>
+             <property name="value"><double>0.0</double></property>
+             <property name="toolTip"><string>Ángulo de rotación horario (°) desde el Norte Local hacia el Norte UTM (0° si ya está orientado al Norte UTM)</string></property>
+            </widget>
+           </item>
+           <item row="2" column="7">
+            <layout class="QHBoxLayout" name="layout_escala_utm">
+             <item>
+              <widget class="QDoubleSpinBox" name="spn_factor_escala">
+               <property name="prefix"><string>k: </string></property>
+               <property name="decimals"><number>6</number></property>
+               <property name="minimum"><double>0.990000</double></property>
+               <property name="maximum"><double>1.010000</double></property>
+               <property name="singleStep"><double>0.000100</double></property>
+               <property name="value"><double>1.000000</double></property>
+               <property name="toolTip"><string>Factor de escala combinado (1.000000 sin corrección, o pulsar 'k Ecuador' para calcular el factor UTM + altura)</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_calc_escala">
+               <property name="toolTip"><string>Calcula el factor combinado de escala UTM + elevación para el Punto 1 en Ecuador</string></property>
+               <property name="text"><string>k Ecuador</string></property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+
+           <item row="3" column="0" colspan="8">
+            <layout class="QHBoxLayout" name="layout_acciones_utm">
+             <item>
+              <widget class="QPushButton" name="btn_cargar_oficial_utm">
+               <property name="styleSheet">
+                <string>font-weight: bold; background-color: #1d4ed8; color: white; padding: 6px 10px;</string>
+               </property>
+               <property name="toolTip"><string>Precarga las coordenadas oficiales UTM 17S (EPSG:32717) de PA y PB del informe ELECAUSTRO para Chanlud o Labrado</string></property>
+               <property name="text"><string>Cargar PA/PB oficiales (ELECAUSTRO)</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_convertir_utm">
+               <property name="styleSheet">
+                <string>font-weight: bold; background-color: #15803d; color: white; padding: 6px 14px;</string>
+               </property>
+               <property name="text"><string>Convertir a UTM (Ecuador)</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_guardar_georef">
+               <property name="styleSheet">
+                <string>font-weight: bold; background-color: #0369a1; color: white; padding: 6px 12px;</string>
+               </property>
+               <property name="text"><string>Guardar Georreferenciación de Presa</string></property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="spacer_utm">
+               <property name="orientation"><enum>Qt::Horizontal</enum></property>
+               <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_exportar_utm_csv">
+               <property name="text"><string>Exportar CSV UTM + Lat/Lon</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_exportar_utm_dxf">
+               <property name="text"><string>Exportar DXF 3D UTM</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_exportar_utm_kml">
+               <property name="styleSheet">
+                <string>font-weight: bold; background-color: #0f766e; color: white; padding: 6px 12px;</string>
+               </property>
+               <property name="text"><string>Exportar KML (Google Earth)</string></property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="lbl_resumen_utm">
+          <property name="styleSheet"><string>background-color: #f0fdf4; border: 1px solid #86efac; border-radius: 4px; padding: 6px; font-weight: bold; color: #14532d;</string></property>
+          <property name="wordWrap"><bool>true</bool></property>
+          <property name="text"><string>Ingrese las coordenadas UTM (o Lat/Lon GPS) de al menos 1 punto de control (ej. Base LB) y pulse 'Convertir a UTM (Ecuador)'.</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="tabla_utm">
+          <property name="alternatingRowColors"><bool>true</bool></property>
+          <property name="columnCount"><number>9</number></property>
+          <column><property name="text"><string>Punto</string></property></column>
+          <column><property name="text"><string>Código</string></property></column>
+          <column><property name="text"><string>Este Local (m)</string></property></column>
+          <column><property name="text"><string>Norte Local (m)</string></property></column>
+          <column><property name="text"><string>Este UTM (m)</string></property></column>
+          <column><property name="text"><string>Norte UTM (m)</string></property></column>
+          <column><property name="text"><string>Cota msnm (m)</string></property></column>
+          <column><property name="text"><string>Latitud (°)</string></property></column>
+          <column><property name="text"><string>Longitud (°)</string></property></column>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 5: PREPARAR Y ESTRUCTURAR ARCHIVO PARA SUBIR A RUIDE    -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_preparar_subida">
+       <attribute name="title">
+        <string>5. Preparar Subida (RUIDE)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_preparar">
+        <item>
+         <widget class="QGroupBox" name="grupo_fuente_subida">
+          <property name="title">
+           <string>Estructurar y Editar Archivo para Subir a la RUIDE RTS-820A (Base, Códigos y Coordenadas)</string>
+          </property>
+          <layout class="QGridLayout" name="grid_preparar_subida">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_base_subida">
+             <property name="text"><string>&lt;b&gt;Tomar como base:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="0" column="1" colspan="3">
+            <widget class="QComboBox" name="cmb_fuente_subida">
+             <property name="toolTip"><string>Seleccione una campaña guardada (ej. Labrado 261209LB), la tabla de Pestaña 1 o las coordenadas UTM de Pestaña 4</string></property>
+            </widget>
+           </item>
+           <item row="0" column="4">
+            <widget class="QPushButton" name="btn_cargar_base_subida">
+             <property name="styleSheet"><string>font-weight: bold; background-color: #1d4ed8; color: white; padding: 5px 10px;</string></property>
+             <property name="text"><string>Cargar Base</string></property>
+            </widget>
+           </item>
+           <item row="0" column="5">
+            <widget class="QPushButton" name="btn_cargar_oficial_subida">
+             <property name="styleSheet"><string>font-weight: bold; background-color: #15803d; color: white; padding: 5px 10px;</string></property>
+             <property name="toolTip"><string>Carga los bancos fijos oficiales PA y PB en UTM 17S (ELECAUSTRO) de Labrado o Chanlud para subir a la RUIDE y medir directamente en UTM</string></property>
+             <property name="text"><string>PA/PB oficiales UTM</string></property>
+            </widget>
+           </item>
+           <item row="0" column="6">
+            <widget class="QPushButton" name="btn_importar_subida">
+             <property name="text"><string>Abrir archivo…</string></property>
+            </widget>
+           </item>
+
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_cod_rapido">
+             <property name="text"><string>&lt;b&gt;Código rápido:&lt;/b&gt;</string></property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QComboBox" name="cmb_codigo_rapido">
+             <property name="editable"><bool>true</bool></property>
+             <property name="toolTip"><string>Elija o escriba un código topográfico para asignarlo a las filas seleccionadas</string></property>
+             <item><property name="text"><string>HITO</string></property></item>
+             <item><property name="text"><string>BASE</string></property></item>
+             <item><property name="text"><string>REF</string></property></item>
+             <item><property name="text"><string>CORO</string></property></item>
+             <item><property name="text"><string>TALA</string></property></item>
+             <item><property name="text"><string>TALB</string></property></item>
+             <item><property name="text"><string>ESTR</string></property></item>
+             <item><property name="text"><string>VERT</string></property></item>
+             <item><property name="text"><string>PIEZ</string></property></item>
+             <item><property name="text"><string>FILT</string></property></item>
+             <item><property name="text"><string>DREN</string></property></item>
+             <item><property name="text"><string>GRIE</string></property></item>
+            </widget>
+           </item>
+           <item row="1" column="2">
+            <widget class="QPushButton" name="btn_aplicar_cod_sel">
+             <property name="toolTip"><string>Asigna el código elegido a todas las filas seleccionadas en la tabla (o a todas si no hay selección)</string></property>
+             <property name="text"><string>Aplicar Código</string></property>
+            </widget>
+           </item>
+           <item row="1" column="3">
+            <widget class="QPushButton" name="btn_auto_codigos">
+             <property name="toolTip"><string>Etiqueta automáticamente el punto base (ej. LB o 1000,1000) como BASE y el resto de puntos sin código como HITO</string></property>
+             <property name="text"><string>Auto BASE / HITO</string></property>
+            </widget>
+           </item>
+           <item row="1" column="4">
+            <widget class="QPushButton" name="btn_agregar_fila_sub">
+             <property name="text"><string>+ Agregar fila</string></property>
+            </widget>
+           </item>
+           <item row="1" column="5">
+            <widget class="QPushButton" name="btn_eliminar_fila_sub">
+             <property name="text"><string>- Eliminar fila(s)</string></property>
+            </widget>
+           </item>
+           <item row="1" column="6">
+            <widget class="QComboBox" name="cmb_tipo_archivo_subida">
+             <property name="toolTip"><string>Formato de salida para subir a la RUIDE RTS-820A</string></property>
+             <item><property name="text"><string>2A. Carg XYZ — Solo BASE y REF (levantar)</string></property></item>
+             <item><property name="text"><string>2B. Carg XYZ — Completo (replanteo S-O)</string></property></item>
+             <item><property name="text"><string>3. ListPT (POINT.LST)</string></property></item>
+             <item><property name="text"><string>4. ListCod (CODE.LST)</string></property></item>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_subida">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+          <widget class="QWidget" name="panel_tabla_subida">
+           <layout class="QVBoxLayout" name="layout_tabla_subida">
+            <property name="leftMargin"><number>2</number></property>
+            <property name="topMargin"><number>2</number></property>
+            <property name="rightMargin"><number>2</number></property>
+            <property name="bottomMargin"><number>2</number></property>
+            <item>
+             <widget class="QLabel" name="lbl_edicion_subida">
+              <property name="text"><string>&lt;b&gt;Editor de Puntos y Códigos&lt;/b&gt; &lt;i&gt;(doble clic en cualquier celda para modificar Punto, Código o coordenadas):&lt;/i&gt;</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QTableWidget" name="tabla_preparar_subida">
+              <property name="alternatingRowColors"><bool>true</bool></property>
+              <property name="selectionBehavior"><enum>QAbstractItemView::SelectRows</enum></property>
+              <property name="columnCount"><number>5</number></property>
+              <column><property name="text"><string>Punto (PT)</string></property></column>
+              <column><property name="text"><string>Código (CD)</string></property></column>
+              <column><property name="text"><string>Este (X) [m]</string></property></column>
+              <column><property name="text"><string>Norte (Y) [m]</string></property></column>
+              <column><property name="text"><string>Cota (Z) [m]</string></property></column>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="panel_preview_subida">
+           <layout class="QVBoxLayout" name="layout_preview_subida">
+            <property name="leftMargin"><number>2</number></property>
+            <property name="topMargin"><number>2</number></property>
+            <property name="rightMargin"><number>2</number></property>
+            <property name="bottomMargin"><number>2</number></property>
+            <item>
+             <widget class="QLabel" name="lbl_preview_subida">
+              <property name="text"><string>&lt;b&gt;Vista Previa Exacta del Archivo a Subir (ASCII RUIDE):&lt;/b&gt;</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPlainTextEdit" name="txt_preview_subida">
+              <property name="styleSheet"><string>font-family: Consolas, monospace; font-size: 9.5pt;</string></property>
+              <property name="placeholderText"><string>Aquí se genera automáticamente el archivo exacto que recibirá la RUIDE RTS-820A.</string></property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_acciones_subida">
+          <item>
+           <widget class="QLabel" name="lbl_resumen_subida">
+            <property name="styleSheet"><string>font-weight: bold; color: #1e293b;</string></property>
+            <property name="text"><string>Filas preparadas: 0</string></property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="spacer_subida">
+            <property name="orientation"><enum>Qt::Horizontal</enum></property>
+            <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_generar_paquete_subida">
+            <property name="styleSheet"><string>font-weight: bold; background-color: #0369a1; color: white; padding: 6px 12px;</string></property>
+            <property name="toolTip"><string>Genera en una carpeta todos los archivos listos para la campaña: Solo BASE/REF (Carg XYZ), Completo Replanteo, POINT.LST, CODE.LST e instrucciones</string></property>
+            <property name="text"><string>Generar Paquete de Campaña (Todos)</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_guardar_archivo_subida">
+            <property name="styleSheet"><string>font-weight: bold; background-color: #0f766e; color: white; padding: 6px 12px;</string></property>
+            <property name="text"><string>Guardar Vista Actual</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_enviar_subida_ruide">
+            <property name="styleSheet"><string>font-weight: bold; background-color: #b45309; color: white; padding: 6px 14px;</string></property>
+            <property name="text"><string>Subir Archivo a RUIDE ahora</string></property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 6: MANUAL PARA DUMMIES (RUIDE RTS-820A)                 -->
+      <!-- =============================================================== -->
+      <widget class="QWidget" name="tab_manual">
+       <attribute name="title">
+        <string>6. Manual Paso a Paso (RUIDE RTS-820A)</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="layout_tab_manual">
+        <item>
+         <layout class="QHBoxLayout" name="barra_manual">
+          <item>
+           <widget class="QLabel" name="lbl_info_manual">
+            <property name="text">
+             <string>&lt;b&gt;Guía rápida para dummies — Descarga RS-232 de la Estación Total RUIDE RTS-820A&lt;/b&gt;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_instalar_driver">
+            <property name="styleSheet">
+             <string>font-weight: bold; background-color: #b45309; color: white; padding: 4px 10px;</string>
+            </property>
+            <property name="toolTip">
+             <string>Ejecuta el instalador incluido docs/ruide_rts820a/PL2303_Prolific_v3.3.2.105.exe</string>
+            </property>
+            <property name="text"><string>Instalar Driver PL2303 (v3.3.2.105)</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_exportar_manual">
+            <property name="text"><string>Guardar Manual (HTML para imprimir)</string></property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QTextBrowser" name="visor_manual">
+          <property name="openExternalLinks"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+    <item>
+     <widget class="QLabel" name="lbl_estado">
+      <property name="text">
+       <string>Listo. Seleccione una pestaña para descargar datos, analizar deformaciones o consultar el manual.</string>
+      </property>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VentanaDescargaRuide</class>
+ <widget class="QMainWindow" name="VentanaDescargaRuide">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1180</width>
+    <height>680</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Descarga y Organización de Datos — Estación Total RUIDE RTS-822A</string>
+  </property>
+  <widget class="QWidget" name="widget_central">
+   <layout class="QVBoxLayout" name="layout_raiz">
+    <item>
+     <widget class="QGroupBox" name="grupo_conexion_serie">
+      <property name="title">
+       <string>1. Conexión Serie RS-232 (RUIDE RTS-822A)</string>
+      </property>
+      <layout class="QGridLayout" name="grid_conexion">
+       <item row="0" column="0">
+        <widget class="QLabel" name="lbl_puerto">
+         <property name="text">
+          <string>&lt;b&gt;Puerto COM:&lt;/b&gt;</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1" colspan="2">
+        <widget class="QComboBox" name="cmb_puerto">
+         <property name="minimumSize">
+          <size>
+           <width>260</width>
+           <height>0</height>
+          </size>
+         </property>
+         <property name="toolTip">
+          <string>Puerto serie COM del adaptador USB-RS232 conectado a la RUIDE RTS-822A</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="3">
+        <widget class="QPushButton" name="btn_refrescar">
+         <property name="text">
+          <string>Actualizar puertos</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="4">
+        <widget class="QLabel" name="lbl_baudios">
+         <property name="text">
+          <string>&lt;b&gt;Baudios:&lt;/b&gt;</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="5">
+        <widget class="QComboBox" name="cmb_baudios">
+         <property name="toolTip">
+          <string>Velocidad de transmisión RS-232 en baudios (por defecto 9600 bps)</string>
+         </property>
+         <item><property name="text"><string>9600</string></property></item>
+         <item><property name="text"><string>1200</string></property></item>
+         <item><property name="text"><string>2400</string></property></item>
+         <item><property name="text"><string>4800</string></property></item>
+         <item><property name="text"><string>19200</string></property></item>
+         <item><property name="text"><string>38400</string></property></item>
+        </widget>
+       </item>
+       <item row="0" column="6">
+        <widget class="QLabel" name="lbl_formato">
+         <property name="text">
+          <string>&lt;b&gt;Formato:&lt;/b&gt;</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="7">
+        <widget class="QComboBox" name="cmb_formato">
+         <property name="toolTip">
+          <string>Bits de datos, paridad y bits de parada (estándar RUIDE: 8N1)</string>
+         </property>
+         <item><property name="text"><string>8N1 (Estándar)</string></property></item>
+         <item><property name="text"><string>7E1</string></property></item>
+         <item><property name="text"><string>7O1</string></property></item>
+         <item><property name="text"><string>8E1</string></property></item>
+        </widget>
+       </item>
+       <item row="1" column="0" colspan="3">
+        <widget class="QCheckBox" name="chk_ack">
+         <property name="text">
+          <string>Responder ACK (protocolo bidireccional)</string>
+         </property>
+         <property name="toolTip">
+          <string>Activar solo si la estación está configurada en protocolo ACK/NAK</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="3" colspan="2">
+        <widget class="QPushButton" name="btn_conectar">
+         <property name="styleSheet">
+          <string>font-weight: bold; background-color: #15803d; color: white; padding: 4px 10px;</string>
+         </property>
+         <property name="text">
+          <string>Conectar y Escuchar</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="5">
+        <widget class="QPushButton" name="btn_detener">
+         <property name="enabled">
+          <bool>false</bool>
+         </property>
+         <property name="text">
+          <string>Detener</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="6" colspan="2">
+        <widget class="QPushButton" name="btn_abrir_archivo">
+         <property name="text">
+          <string>Abrir archivo crudo (.txt/.dat/.sdr)</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QSplitter" name="splitter_principal">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <widget class="QWidget" name="panel_izquierdo">
+       <layout class="QVBoxLayout" name="layout_izquierdo">
+        <property name="leftMargin"><number>2</number></property>
+        <property name="topMargin"><number>2</number></property>
+        <property name="rightMargin"><number>2</number></property>
+        <property name="bottomMargin"><number>2</number></property>
+        <item>
+         <widget class="QLabel" name="lbl_titulo_crudo">
+          <property name="text">
+           <string>&lt;b&gt;Datos Crudos Recibidos (RS-232 / Archivo):&lt;/b&gt;</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPlainTextEdit" name="txt_crudo">
+          <property name="placeholderText">
+           <string>Los datos recibidos de la RUIDE RTS-822A aparecerán aquí en tiempo real. También puedes pegar datos o abrir un archivo crudo existente y pulsar 'Procesar y Organizar'.</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_botones_izq">
+          <item>
+           <widget class="QPushButton" name="btn_procesar">
+            <property name="styleSheet">
+             <string>font-weight: bold; background-color: #1d4ed8; color: white; padding: 5px 10px;</string>
+            </property>
+            <property name="text">
+             <string>Procesar y Organizar Datos</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_limpiar">
+            <property name="text">
+             <string>Limpiar todo</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="panel_derecho">
+       <layout class="QVBoxLayout" name="layout_derecho">
+        <property name="leftMargin"><number>2</number></property>
+        <property name="topMargin"><number>2</number></property>
+        <property name="rightMargin"><number>2</number></property>
+        <property name="bottomMargin"><number>2</number></property>
+        <item>
+         <layout class="QHBoxLayout" name="layout_filtros">
+          <item>
+           <widget class="QLabel" name="lbl_filtrar_codigo">
+            <property name="text">
+             <string>&lt;b&gt;Filtrar código:&lt;/b&gt;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="cmb_filtro_codigo">
+            <item><property name="text"><string>TODOS</string></property></item>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_ordenar">
+            <property name="text">
+             <string>&lt;b&gt;Ordenar por:&lt;/b&gt;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="cmb_orden">
+            <item><property name="text"><string>Número de Punto (natural)</string></property></item>
+            <item><property name="text"><string>Código y luego Punto</string></property></item>
+            <item><property name="text"><string>Orden original</string></property></item>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_dedup">
+            <property name="text">
+             <string>Eliminar duplicados</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="tabla_puntos">
+          <property name="alternatingRowColors">
+           <bool>true</bool>
+          </property>
+          <property name="columnCount">
+           <number>6</number>
+          </property>
+          <column><property name="text"><string>Punto</string></property></column>
+          <column><property name="text"><string>Código</string></property></column>
+          <column><property name="text"><string>Este (X)</string></property></column>
+          <column><property name="text"><string>Norte (Y)</string></property></column>
+          <column><property name="text"><string>Cota (Z)</string></property></column>
+          <column><property name="text"><string>Formato</string></property></column>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="lbl_resumen">
+          <property name="styleSheet">
+           <string>color: #1e293b; font-weight: bold;</string>
+          </property>
+          <property name="text">
+           <string>Puntos procesados: 0</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="layout_exportacion">
+          <item>
+           <widget class="QLabel" name="lbl_proyecto">
+            <property name="text">
+             <string>&lt;b&gt;Proyecto / Nombre base:&lt;/b&gt;</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="txt_proyecto"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_guardar_paquete">
+            <property name="styleSheet">
+             <string>font-weight: bold; background-color: #0f766e; color: white; padding: 5px 12px;</string>
+            </property>
+            <property name="text">
+             <string>Guardar Paquete (TXT + CSV + DXF 3D)</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+    <item>
+     <widget class="QLabel" name="lbl_estado">
+      <property name="text">
+       <string>Listo. Seleccione el puerto COM o abra un archivo crudo.</string>
+      </property>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

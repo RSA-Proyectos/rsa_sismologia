@@ -37,11 +37,11 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from obspy import read as obspy_read
 
+from PyQt5 import uic
 from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea,
-    QSplitter, QLabel, QCheckBox, QLineEdit, QSpinBox, QDoubleSpinBox,
-    QComboBox, QPushButton, QProgressBar, QMessageBox
+    QWidget, QLabel, QCheckBox, QLineEdit, QSpinBox, QDoubleSpinBox,
+    QComboBox, QMessageBox
 )
 
 from metodos_gestion import parametros_estaciones, obtener_directorios, obtencion_hora
@@ -155,123 +155,48 @@ class EstadoEstaciones(QWidget):
         self.lbl_comportamiento = {}
         self.cmb_box_comentario = {}
 
-        self._construir_interfaz()
+        self._conectar_interfaz()
         # Lanzar evaluación automática tras mostrar la pantalla para que la barra de progreso sea visible
         QTimer.singleShot(60, self.iniciar_evaluacion)
 
-    def _construir_interfaz(self):
-        layout_raiz = QVBoxLayout(self)
-        layout_raiz.setContentsMargins(6, 6, 6, 6)
-        layout_raiz.setSpacing(6)
+    def _conectar_interfaz(self):
+        """Carga estado_estaciones.ui e inserta el visor Matplotlib embebido en contenedor_visor_env."""
+        ruta_ui = os.path.abspath(os.path.join(ruta_proyecto, 'src', 'ui', 'estado_estaciones.ui'))
+        uic.loadUi(ruta_ui, self)
 
-        # Barra superior de estado y progreso
-        barra_estado = QHBoxLayout()
         try:
             fecha_txt = obtencion_hora(self.archivo).strftime("%Y-%m-%d")
         except Exception:
             fecha_txt = os.path.basename(str(self.archivo))
-        self.lbl_titulo_dia = QLabel(f"<b>Estado de Estaciones — Día: {fecha_txt}</b>", self)
-        self.lbl_estado = QLabel("Preparando evaluación...", self)
-        self.barra_progreso = QProgressBar(self)
-        self.barra_progreso.setMinimumWidth(220)
-        self.barra_progreso.setMaximumHeight(18)
-        self.barra_progreso.setRange(0, 100)
-        self.barra_progreso.setValue(0)
-        self.btn_cancelar_eval = QPushButton("Cancelar", self)
-        self.btn_cancelar_eval.clicked.connect(self.cancelar_evaluacion)
+        self.lbl_titulo_dia.setText(f"<b>Estado de Estaciones — Día: {fecha_txt}</b>")
         self.btn_cancelar_eval.setVisible(False)
-        self.btn_reevaluar = QPushButton("Re-evaluar día", self)
-        self.btn_reevaluar.clicked.connect(self.iniciar_evaluacion)
         self.btn_reevaluar.setEnabled(False)
 
-        barra_estado.addWidget(self.lbl_titulo_dia)
-        barra_estado.addSpacing(12)
-        barra_estado.addWidget(self.lbl_estado, stretch=1)
-        barra_estado.addWidget(self.barra_progreso)
-        barra_estado.addWidget(self.btn_cancelar_eval)
-        barra_estado.addWidget(self.btn_reevaluar)
-        layout_raiz.addLayout(barra_estado)
-
-        # Divisor principal: tabla de estaciones (izquierda) + visor de gráficos embebido (derecha)
-        splitter = QSplitter(Qt.Horizontal, self)
-
-        # Panel izquierdo
-        panel_izq = QWidget(splitter)
-        layout_izq = QVBoxLayout(panel_izq)
-        layout_izq.setContentsMargins(2, 2, 2, 2)
-
-        self.scroll_estaciones = QScrollArea(panel_izq)
-        self.scroll_estaciones.setWidgetResizable(True)
-        self.contenedor_tabla = QWidget()
-        self.grid_tabla = QGridLayout(self.contenedor_tabla)
-        self.grid_tabla.setContentsMargins(6, 6, 6, 6)
-        self.grid_tabla.setVerticalSpacing(4)
-        self.scroll_estaciones.setWidget(self.contenedor_tabla)
-        layout_izq.addWidget(self.scroll_estaciones, stretch=1)
-
-        layout_sel = QHBoxLayout()
-        self.btn_sel_todas = QPushButton("Seleccionar todas", panel_izq)
-        self.btn_sel_todas.clicked.connect(lambda: self.cambiar_seleccion_masiva(True))
-        self.btn_sel_ninguna = QPushButton("Limpiar selección", panel_izq)
-        self.btn_sel_ninguna.clicked.connect(lambda: self.cambiar_seleccion_masiva(False))
-        layout_sel.addWidget(self.btn_sel_todas)
-        layout_sel.addWidget(self.btn_sel_ninguna)
-        layout_izq.addLayout(layout_sel)
-
-        layout_acciones = QHBoxLayout()
-        self.btn_graficar = QPushButton("Graficar", panel_izq)
-        self.btn_graficar.clicked.connect(self.graficar)
-        self.btn_guardar_umbrales = QPushButton("Guardar umbrales (estaciones.csv)", panel_izq)
-        self.btn_guardar_umbrales.clicked.connect(self.guardar_umbrales_estaciones_csv)
-        self.btn_guardar = QPushButton("Guardar (_est.csv)", panel_izq)
-        self.btn_guardar.clicked.connect(self.guardar_comportamiento)
-        self.btn_salir = QPushButton("Salir", panel_izq)
-        self.btn_salir.clicked.connect(self.close)
-        layout_acciones.addWidget(self.btn_graficar)
-        layout_acciones.addWidget(self.btn_guardar_umbrales)
-        layout_acciones.addWidget(self.btn_guardar)
-        layout_acciones.addWidget(self.btn_salir)
-        layout_izq.addLayout(layout_acciones)
-
-        # Panel derecho: visor gráfico embebido con línea de umbral interactiva
-        panel_der = QWidget(splitter)
-        layout_der = QVBoxLayout(panel_der)
-        layout_der.setContentsMargins(2, 2, 2, 2)
-
+        # Insertar visor Matplotlib interactivo dentro del contenedor definido en el .ui
         self.figura_env = Figure(figsize=(8.0, 5.5), dpi=100)
         self.canvas_env = FigureCanvas(self.figura_env)
         self.canvas_env.mpl_connect('button_press_event', self._al_presionar_en_grafico)
         self.canvas_env.mpl_connect('motion_notify_event', self._al_mover_en_grafico)
         self.canvas_env.mpl_connect('button_release_event', self._al_soltar_en_grafico)
-        self.toolbar_env = NavigationToolbar(self.canvas_env, panel_der)
-        self.lbl_ayuda_umbral = QLabel(
-            "Tip: Arrastre la línea roja (clic izquierdo) o haga clic derecho en el gráfico para mover el umbral de ruido; "
-            "EVAL. (%) y COMP. (%) se recalculan automáticamente.",
-            panel_der
-        )
-        self.lbl_ayuda_umbral.setStyleSheet("color: #475569; font-size: 8.5pt;")
-        layout_der.addWidget(self.toolbar_env)
-        layout_der.addWidget(self.lbl_ayuda_umbral)
-        layout_der.addWidget(self.canvas_env, stretch=1)
+        self.toolbar_env = NavigationToolbar(self.canvas_env, self.contenedor_visor_env)
+        self.layout_visor_env.addWidget(self.toolbar_env)
+        self.layout_visor_env.addWidget(self.canvas_env, stretch=1)
 
-        layout_pag = QHBoxLayout()
-        self.btn_pag_ant = QPushButton("◀ Anterior", panel_der)
+        self.splitter_principal.setStretchFactor(0, 0)
+        self.splitter_principal.setStretchFactor(1, 1)
+        self.splitter_principal.setSizes([580, 720])
+
+        # Conexión de botones
+        self.btn_cancelar_eval.clicked.connect(self.cancelar_evaluacion)
+        self.btn_reevaluar.clicked.connect(self.iniciar_evaluacion)
+        self.btn_sel_todas.clicked.connect(lambda: self.cambiar_seleccion_masiva(True))
+        self.btn_sel_ninguna.clicked.connect(lambda: self.cambiar_seleccion_masiva(False))
+        self.btn_graficar.clicked.connect(self.graficar)
+        self.btn_guardar_umbrales.clicked.connect(self.guardar_umbrales_estaciones_csv)
+        self.btn_guardar.clicked.connect(self.guardar_comportamiento)
+        self.btn_salir.clicked.connect(self.close)
         self.btn_pag_ant.clicked.connect(lambda: self.cambiar_pagina(-1))
-        self.lbl_pag_info = QLabel("Esperando evaluación...", panel_der)
-        self.lbl_pag_info.setAlignment(Qt.AlignCenter)
-        self.btn_pag_sig = QPushButton("Siguiente ▶", panel_der)
         self.btn_pag_sig.clicked.connect(lambda: self.cambiar_pagina(1))
-        layout_pag.addWidget(self.btn_pag_ant)
-        layout_pag.addWidget(self.lbl_pag_info, stretch=1)
-        layout_pag.addWidget(self.btn_pag_sig)
-        layout_der.addLayout(layout_pag)
-
-        splitter.addWidget(panel_izq)
-        splitter.addWidget(panel_der)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([580, 720])
-        layout_raiz.addWidget(splitter, stretch=1)
 
         self._habilitar_controles(False)
 
