@@ -3,6 +3,7 @@ import sys
 import json
 import struct
 import re
+from datetime import datetime
 from pathlib import Path
 import obspy
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
@@ -141,8 +142,8 @@ class VentanaPrincipal(QMainWindow):
         super().__init__(parent)
         self.setWindowTitle("Marcador de Fases Sísmicas - RSA")
         self.resize(1280, 760)
-        # Módulo profundo: deshabilitar botón X de cierre para forzar salida controlada por '← Volver'
-        self.setWindowFlags(self.windowFlags() & ~Qt.WindowCloseButtonHint)
+        # Mantener botón 'X' de cierre habilitado (closeEvent emite 'cerrado' ordenadamente)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowCloseButtonHint)
 
         # Compatibilidad de parámetros: si el primer argumento es un QWidget parent
         if isinstance(archivo, QWidget):
@@ -270,6 +271,9 @@ class VentanaPrincipal(QMainWindow):
         if hasattr(self, 'boton_directorio'):
             self.boton_directorio.setVisible(False)
         self.evento_ultimo_activo = ""
+        self._evento_proc_activo = ""
+        self._evento_proc_inicio = ""
+        self._evento_proc_con_intentos = False
         self._cerrado_emitido = False
 
         # Conectar señales de la interfaz
@@ -307,6 +311,7 @@ class VentanaPrincipal(QMainWindow):
         self.close()
 
     def closeEvent(self, event):
+        self._finalizar_registro_proc()
         if hasattr(self, 'combo_sis') and self.combo_sis.count() > 0:
             self.evento_ultimo_activo = self.combo_sis.currentText().strip()
         if not getattr(self, '_cerrado_emitido', False):
@@ -656,8 +661,10 @@ class VentanaPrincipal(QMainWindow):
         self.archivo_sis = self.combo_sis.currentText()
         self.actualizar_estilo_combo_actual()
         if not self.archivo_sis:
+            self._finalizar_registro_proc()
             self.limpiar_vista()
             return
+        self._iniciar_registro_proc(self.archivo_sis)
 
         stem_sis = Path(self.archivo_sis).stem
         directorio_dia = self.directorios.get('Directorio_dia', '')
@@ -999,10 +1006,18 @@ class VentanaPrincipal(QMainWindow):
                     ax_vacio.axis('off')
                     continue
 
-                # Aplicar filtro si el checkbox está activo y el token define orden > 0
+                # Corrección de línea base solo en memoria (tr.copy(), sin alterar archivos MiniSEED en disco)
                 tr_mostrar = tr.copy()
+                try:
+                    tr_mostrar.detrend('demean')
+                    tr_mostrar.detrend('linear')
+                except Exception as e:
+                    print(f"Advertencia en corrección de línea base de {nombre_corto}: {e}")
+
+                # Aplicar filtro si el checkbox está activo y el token define orden > 0
                 if hasattr(self, 'checkbox_filtro') and self.checkbox_filtro.isChecked() and orden > 0:
                     try:
+                        tr_mostrar.taper(max_percentage=0.02, type='cosine')
                         if f_inf > 0 and f_sup > f_inf:
                             tr_mostrar.filter('bandpass', freqmin=f_inf, freqmax=f_sup, corners=orden, zerophase=True)
                         elif f_sup > 0:
@@ -1595,6 +1610,98 @@ class VentanaPrincipal(QMainWindow):
             fases=lecturas,
         )
 
+    def _ruta_proc_evento(self, nombre_evento):
+        """Resuelve la ruta canónica `<evento>_proc.csv` en Directorio_procesamiento."""
+        if not nombre_evento or not self.directorio_trabajo:
+            return ""
+        stem = Path(str(nombre_evento)).stem.replace('_', '')
+        if len(stem) < 14:
+            return ""
+        ruta_base = os.path.join(self.directorio_trabajo, stem[:14])
+        dirs = obtener_directorios(ruta_base)
+        dir_proc = dirs.get('Directorio_procesamiento', '')
+        if dir_proc:
+            try:
+                Path(dir_proc).mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
+        return dirs.get('archivo_procesamiento', '')
+
+    def _iniciar_registro_proc(self, nombre_evento):
+        """Marca la hora de inicio al abrir un evento en Fases (y cierra el anterior si tuvo intentos)."""
+        nombre_ev = str(nombre_evento or '').strip()
+        if nombre_ev == getattr(self, '_evento_proc_activo', ''):
+            return
+        self._finalizar_registro_proc()
+        self._evento_proc_activo = nombre_ev
+        self._evento_proc_inicio = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self._evento_proc_con_intentos = False
+
+    def _registrar_intento_fasthypo(self, nombre_evento, resultado):
+        """
+        Registra en `<evento>_proc.csv` la hora de inicio (si es el primer intento de la sesión)
+        y cada corrida de FASTHYPO (Prof., Magn., Lat., Long., rms o Fallido), con el mismo
+        esquema histórico que el procesamiento Virtual.
+        """
+        ruta_proc = self._ruta_proc_evento(nombre_evento)
+        if not ruta_proc:
+            return
+        try:
+            if os.path.exists(ruta_proc):
+                filas = lectura_archivo(ruta_proc) or []
+            else:
+                filas = []
+            if not filas:
+                filas = [[' ', "Fecha_Hora", "Prof.(km)", "Magn.", "Lat.", "Long.", "rms"]]
+
+            if not getattr(self, '_evento_proc_con_intentos', False):
+                hora_ini = getattr(self, '_evento_proc_inicio', '') or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                ult_es_inicio = (len(filas) >= 2 and len(filas[-1]) >= 3 and str(filas[-1][2]).strip() == "Inicio")
+                if not ult_es_inicio:
+                    filas.append([str(len(filas) - 1), hora_ini, "Inicio", " ", " ", " ", " "])
+
+            ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            idx_fila = str(len(filas) - 1)
+            if resultado is None:
+                filas.append([idx_fila, ahora, "Fallido", " ", " ", " ", " "])
+            else:
+                mag_val = getattr(resultado, 'magnitud_promedio', None)
+                mag_str = f"{float(mag_val):.2f}" if mag_val is not None else " "
+                filas.append([
+                    idx_fila,
+                    ahora,
+                    f"{float(resultado.profundidad_km):.2f}",
+                    mag_str,
+                    f"{float(resultado.latitud):.4f}",
+                    f"{float(resultado.longitud):.4f}",
+                    f"{float(resultado.rms):.3f}",
+                ])
+
+            escritura_archivo(ruta_proc, filas)
+            self._evento_proc_con_intentos = True
+        except Exception as e:
+            print(f"Aviso registrando intento FASTHYPO en _proc.csv: {e}")
+
+    def _finalizar_registro_proc(self, nombre_evento=None):
+        """Registra la marca de hora 'Final' en `<evento>_proc.csv` si hubo intentos en la sesión."""
+        ev = str(nombre_evento or getattr(self, '_evento_proc_activo', '') or '').strip()
+        if not ev or not getattr(self, '_evento_proc_con_intentos', False):
+            return
+        ruta_proc = self._ruta_proc_evento(ev)
+        if not ruta_proc or not os.path.exists(ruta_proc):
+            self._evento_proc_con_intentos = False
+            return
+        try:
+            filas = lectura_archivo(ruta_proc) or []
+            if len(filas) >= 2 and not (len(filas[-1]) >= 3 and str(filas[-1][2]).strip() == "Final"):
+                ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                filas.append([str(len(filas) - 1), ahora, "Final", " ", " ", " ", " "])
+                escritura_archivo(ruta_proc, filas)
+        except Exception as e:
+            print(f"Aviso registrando Final FASTHYPO en _proc.csv: {e}")
+        finally:
+            self._evento_proc_con_intentos = False
+
     def abrir_localizador_fasthypo(self):
         """Abre el diálogo FASTHYPO integrado y guarda .rsa/.P/.L/.S/Phase* en fastHypo/."""
         evento_p = self.construir_evento_p_desde_fases()
@@ -1644,11 +1751,15 @@ class VentanaPrincipal(QMainWindow):
 
         try:
             dlg = DialogoLocalizarFastHypo(evento_p, rutas_salida=rutas_salida, parent=self)
+            dlg.intento_ejecutado.connect(
+                lambda res, ev=evento_actual: self._registrar_intento_fasthypo(ev, res)
+            )
             res_dlg = dlg.exec_()
             if getattr(dlg, 'resultado_actual', None) is not None and evento_actual:
                 self._registrar_guias_fasthypo(evento_actual, evento_p, dlg.resultado_actual)
                 self.graficar_evento()
             if res_dlg == DialogoLocalizarFastHypo.Accepted:
+                self._finalizar_registro_proc(evento_actual)
                 self.refrescar_estilo_evento_actual()
         except Exception as e:
             import traceback
@@ -2079,10 +2190,18 @@ class VentanaGrafico(QMainWindow):
             else:
                 tr = st[0]
 
+            # Corrección de línea base solo en memoria (tr.copy(), sin alterar archivos MiniSEED en disco)
             tr_mostrar = tr.copy()
+            try:
+                tr_mostrar.detrend('demean')
+                tr_mostrar.detrend('linear')
+            except Exception as e:
+                print(f"Advertencia en corrección de línea base en detalle {nombre_corto}: {e}")
+
             if (self.parent and hasattr(self.parent, 'checkbox_filtro') and
                     self.parent.checkbox_filtro.isChecked() and orden > 0):
                 try:
+                    tr_mostrar.taper(max_percentage=0.02, type='cosine')
                     if f_inf > 0 and f_sup > f_inf:
                         tr_mostrar.filter('bandpass', freqmin=f_inf, freqmax=f_sup, corners=orden, zerophase=True)
                     elif f_sup > 0:

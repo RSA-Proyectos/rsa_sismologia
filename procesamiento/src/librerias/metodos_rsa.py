@@ -62,7 +62,7 @@ IDX_FUENTE,IDX_EVENTO,IDX_LUGAR = 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18
 
 
 
-def grafico_evento_int(visor, stLeido, t_inicio, t_final, estaciones_evento, hab_grafico, bandera_marcas, pagina):
+def grafico_evento_int(visor, stLeido, t_inicio, t_final, estaciones_evento, hab_grafico, bandera_marcas, pagina, estaciones_habilitadas=None, filtros_estaciones=None, aplicar_filtros=False, preservar_traza=False):
     #visor   es la ventana donde se grafica
     #stLeido es la traza donde se encuetra el Mseed de la estaciòn
     #t_inicio----- incio del perido del grafico
@@ -93,7 +93,7 @@ def grafico_evento_int(visor, stLeido, t_inicio, t_final, estaciones_evento, hab
             canal_ = int(estaciones_evento[i])
             comp_ = int(parametros['COMPONENTE'][canal_]) - 1
             estaciones_graficar.append(canal_)
-            st_graficar.append(stLeido[canal_][comp_])
+            st_graficar.append(stLeido[canal_][comp_].copy() if preservar_traza else stLeido[canal_][comp_])
 
     t = st_graficar[0].stats.starttime  # Obtención de la referencia del tiempo
     if t == t_inicio:
@@ -103,9 +103,25 @@ def grafico_evento_int(visor, stLeido, t_inicio, t_final, estaciones_evento, hab
         t_i = t + t_inicio
         t_f = t + t_final
 
+    etiquetas_filtro = {}
     for i in range(len(st_graficar)):
-        st_graficar[i].trim(t_i, t_f)  # Aquí la trama, sobre esta hay que trabajar filtros, corrección de línea de base, etc.
-        st_graficar[i].detrend('linear')  # Hace la corrección de línea de base lineal
+        tr_act = st_graficar[i]
+        tr_act.trim(t_i, t_f)
+        tr_act.detrend('linear')
+        canal_act = estaciones_graficar[i]
+        if aplicar_filtros and filtros_estaciones and canal_act in filtros_estaciones:
+            cod_f = str(filtros_estaciones[canal_act]).strip()
+            if len(cod_f) == 6 and cod_f.isdigit():
+                orden_f = int(cod_f[0:2])
+                finf_f = float(cod_f[2:4])
+                fsup_f = float(cod_f[4:6])
+                nyq = 0.5 * float(getattr(tr_act.stats, 'sampling_rate', 0.0) or 0.0)
+                if orden_f > 0 and 0.0 < finf_f < fsup_f and (nyq == 0.0 or fsup_f < nyq):
+                    try:
+                        tr_act.filter('bandpass', freqmin=finf_f, freqmax=fsup_f, corners=orden_f, zerophase=True)
+                        etiquetas_filtro[canal_act] = f" [BP {int(finf_f)}-{int(fsup_f)} Hz, O{orden_f}]"
+                    except Exception:
+                        pass
 
     anio_ = st_graficar[0].stats.starttime.year
     mes_ = st_graficar[0].stats.starttime.month
@@ -119,13 +135,24 @@ def grafico_evento_int(visor, stLeido, t_inicio, t_final, estaciones_evento, hab
     marca_0 = tiempo_inicio + timedelta(seconds=60)
 
     # Preparar los datos para el gráfico
+    hab_set = set(int(x) for x in estaciones_habilitadas) if estaciones_habilitadas is not None else None
     for i in range(6):
         try:
             canal_ = estaciones_graficar[5 - i]
             componente_graficar = int(parametros['COMPONENTE'][canal_]) - 1
+            es_aportante = (hab_set is None) or (int(canal_) in hab_set)
 
-            ax[i].plot(stLeido[canal_][componente_graficar].times("matplotlib"), st_graficar[5 - i].data, "b-", linewidth=0.8)
-            ax[i].set_title(parametros['NOMBRE'][canal_], fontsize=8, pad=2)
+            color_traza = "b-" if es_aportante else "#9ca3af"
+            ancho_traza = 0.8 if es_aportante else 0.7
+            tr_plot = st_graficar[5 - i]
+            ax[i].plot(tr_plot.times("matplotlib"), tr_plot.data, color_traza, linewidth=ancho_traza)
+            suf_fil = etiquetas_filtro.get(canal_, "")
+            if not es_aportante:
+                ax[i].set_facecolor('#f3f4f6')
+                ax[i].set_title(f"{parametros['NOMBRE'][canal_]}{suf_fil} (No aportante)", fontsize=8, pad=2, color='#6b7280')
+            else:
+                ax[i].set_facecolor('white')
+                ax[i].set_title(f"{parametros['NOMBRE'][canal_]}{suf_fil}", fontsize=8, pad=2, color='#111827')
             ax[i].tick_params(axis='both', which='major', labelsize=7, pad=1)
             if bandera_marcas:
                 ax[i].axvline(marca_0, color="red")

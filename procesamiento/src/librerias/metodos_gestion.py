@@ -683,7 +683,7 @@ class VentanaProgreso(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Progreso")
         self.setFixedSize(300, 100)
-        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.CustomizeWindowHint)
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint)
         
         layout = QVBoxLayout(self)
         self.etiqueta = QLabel(mensaje)

@@ -664,34 +664,148 @@ def catalogo_gis_(catalogo,indice):
     fig.subplots_adjust(left=0.10, right=0.98, top=0.93, bottom=0.09)
     return 
 
-def proceso_gis(widget, procesamiento, archivo_estaciones):
+_CACHE_GIS_ECUADOR = None
+_CACHE_GIS_ESTACIONES = {}
+
+
+def _obtener_capas_gis_cacheadas(archivo_estaciones):
+    """Carga y cachea en memoria el shapefile de Ecuador y los buffers de cobertura (50/150 km)."""
+    global _CACHE_GIS_ECUADOR
+    if _CACHE_GIS_ECUADOR is None:
+        file_path = os.path.join(ruta_proyecto, 'datos', 'GIS', 'ecuador.shp')
+        _CACHE_GIS_ECUADOR = gpd.read_file(file_path)
+
+    try:
+        mtime = os.path.getmtime(archivo_estaciones)
+    except Exception:
+        mtime = None
+    clave = (os.path.abspath(archivo_estaciones), mtime)
+    if clave not in _CACHE_GIS_ESTACIONES:
+        gdf_1, _ = cobertura_red(archivo_estaciones, 50)
+        gdf_2, _ = cobertura_red(archivo_estaciones, 150)
+        datos_est = lectura_archivo(archivo_estaciones)
+        _CACHE_GIS_ESTACIONES.clear()
+        _CACHE_GIS_ESTACIONES[clave] = (gdf_1, gdf_2, datos_est)
+    gdf_1, gdf_2, datos_est = _CACHE_GIS_ESTACIONES[clave]
+    return _CACHE_GIS_ECUADOR, gdf_1, gdf_2, datos_est
+
+
+def proceso_gis(widget, procesamiento, archivo_estaciones, estaciones_evento=None, estaciones_habilitadas=None, otras_redes=None):
     widget.figure.clf()
     ax = widget.figure.add_subplot(111)
-    gdf_1,estaciones = cobertura_red(archivo_estaciones, 50)
-    gdf_2,estaciones = cobertura_red(archivo_estaciones, 150)
+    mapa_ec, gdf_1, gdf_2, datos_est = _obtener_capas_gis_cacheadas(archivo_estaciones)
     ext = len(procesamiento)
-    file_path=os.path.join(ruta_proyecto,'datos','GIS','ecuador.shp')
-    mapa_ec = gpd.read_file(file_path)
     ax.axis([-81.5, -75, -5, 1.5])
     ax.set_title('SISMO', pad=4, fontdict={'fontsize': 9, 'fontweight': 'bold', 'color': '#4873ab'})
     longitud = 0
     latitud = 0
     profundidad = 0
     magnitud = 0
-    rms = 'Intento fallido'
+    rms = 'Sin localizar'
+    filas_ignorar = ("Fallido", "Inicio", "Final", "")
+    ultimo_idx_valido = -1
     for i in range(2, ext):
-        if procesamiento[i][2] == "Fallido":
+        if len(procesamiento[i]) < 7 or str(procesamiento[i][2]).strip() in filas_ignorar:
             continue
-        longitud = float(procesamiento[i][5])
-        latitud = float(procesamiento[i][4])
-        profundidad = float(procesamiento[i][2])
-        magnitud = float(procesamiento[i][3])
-        rms = procesamiento[i][6]
-        if i == ext - 1:
-            ax.scatter(longitud, latitud, color='yellow', linewidths=1.2, marker="o", edgecolor="red", s=55, zorder=5)
+        try:
+            float(procesamiento[i][5])
+            float(procesamiento[i][4])
+            ultimo_idx_valido = i
+        except Exception:
+            continue
+
+    tiene_rsa = False
+    for i in range(2, ext):
+        if len(procesamiento[i]) < 7 or str(procesamiento[i][2]).strip() in filas_ignorar:
+            continue
+        try:
+            longitud = float(procesamiento[i][5])
+            latitud = float(procesamiento[i][4])
+            profundidad = float(procesamiento[i][2])
+            magnitud = float(procesamiento[i][3])
+            rms = procesamiento[i][6]
+        except Exception:
+            continue
+        tiene_rsa = True
+        if i == ultimo_idx_valido:
+            ax.scatter(
+                longitud, latitud, color='yellow', linewidths=1.3,
+                marker="o", edgecolor="red", s=65, zorder=6, label="RSA"
+            )
         else:
-            ax.scatter(longitud, latitud, color='black', s=22, zorder=4)
-    
+            ax.scatter(longitud, latitud, color='black', s=22, zorder=5)
+
+    # Dibujar puntos de referencia de Otras Redes (IGEPN, USGS, etc.) como 2.º / 3.er punto
+    estilos_red = {
+        'IGEPN': ('D', '#d946ef', '#4a044e', 56),
+        'USGS':  ('s', '#f97316', '#7c2d12', 54),
+    }
+    hay_otras_redes = False
+    if otras_redes:
+        for ref in otras_redes:
+            try:
+                lon_r = float(ref.get('lon', 0.0))
+                lat_r = float(ref.get('lat', 0.0))
+                if lon_r == 0.0 and lat_r == 0.0:
+                    continue
+                fuente = str(ref.get('fuente', 'Otra')).strip().upper() or 'OTRA'
+                mag_r = str(ref.get('mag', '')).strip()
+                mk, col_r, edge_r, sz_r = estilos_red.get(fuente, ('*', '#16a34a', '#14532d', 72))
+                etq_r = f"{fuente} (M {mag_r})" if mag_r else fuente
+                ax.scatter(
+                    lon_r, lat_r, color=col_r, edgecolor=edge_r,
+                    marker=mk, s=sz_r, linewidths=0.9, zorder=7, label=etq_r
+                )
+                ax.annotate(
+                    fuente, (lon_r, lat_r),
+                    textcoords='offset points', xytext=(4, -9),
+                    fontsize=6.0, fontweight='bold', color=edge_r,
+                    bbox=dict(boxstyle='round,pad=0.12', facecolor='white', alpha=0.75, edgecolor='none'),
+                    zorder=8
+                )
+                hay_otras_redes = True
+            except Exception:
+                continue
+
+    # Dibujar estaciones del evento: aportantes (azul) y no aportantes (gris)
+    if estaciones_evento:
+        try:
+            hab_set = set(int(x) for x in (estaciones_habilitadas if estaciones_habilitadas is not None else estaciones_evento))
+            for idx_est in estaciones_evento:
+                fila_idx = int(idx_est) + 1
+                if 1 <= fila_idx < len(datos_est) and len(datos_est[fila_idx]) > 19:
+                    try:
+                        lon_e = float(datos_est[fila_idx][18])
+                        lat_e = float(datos_est[fila_idx][19])
+                    except Exception:
+                        continue
+                    if lon_e == 0.0 and lat_e == 0.0:
+                        continue
+                    cod_e = str(datos_est[fila_idx][2]).strip()
+                    es_aport = int(idx_est) in hab_set
+                    ax.scatter(
+                        lon_e, lat_e,
+                        color='#1d4ed8' if es_aport else '#9ca3af',
+                        edgecolor='#0f172a' if es_aport else '#6b7280',
+                        marker='^',
+                        s=34 if es_aport else 26,
+                        linewidths=0.6,
+                        zorder=4 if es_aport else 3
+                    )
+                    ax.annotate(
+                        cod_e, (lon_e, lat_e),
+                        textcoords='offset points', xytext=(3, 3),
+                        fontsize=5.5,
+                        color='#0f172a' if es_aport else '#9ca3af',
+                        fontweight='bold' if es_aport else 'normal',
+                        zorder=5 if es_aport else 3
+                    )
+        except Exception:
+            pass
+
+    if hay_otras_redes:
+        ax.legend(loc='upper left', fontsize=6.0, framealpha=0.85, borderpad=0.3, handletextpad=0.3)
+
     point = Point(longitud, latitud)
     in_gdf_1 = gdf_1.contains(point).values[0]
     in_gdf_2 = gdf_2.contains(point).values[0]
@@ -707,6 +821,17 @@ def proceso_gis(widget, procesamiento, archivo_estaciones):
         f"Magnitud: {magnitud}\n"
         f"rms {rms}"
     )
+    if hay_otras_redes:
+        lineas_ref = []
+        for ref in otras_redes:
+            f_r = str(ref.get('fuente', '')).strip().upper()
+            m_r = str(ref.get('mag', '')).strip()
+            p_r = str(ref.get('prof', '')).strip()
+            if f_r:
+                lineas_ref.append(f"{f_r}: M{m_r} Z{p_r}km" if m_r else f_r)
+        if lineas_ref:
+            texto_datos += "\n" + "\n".join(lineas_ref)
+
     ax.text(
         0.98, 0.02, texto_datos,
         transform=ax.transAxes,
@@ -717,7 +842,7 @@ def proceso_gis(widget, procesamiento, archivo_estaciones):
         multialignment='left',
         linespacing=1.2,
         bbox=dict(boxstyle='round,pad=0.25', facecolor='white', alpha=0.8, edgecolor='none'),
-        zorder=6
+        zorder=9
     )
     
     gdf_1.boundary.plot(ax=ax, color='blue', linewidth=0.8)
@@ -741,8 +866,15 @@ class widget_grafico_mpl(QWidget):
         layout.addWidget(self.canvas)
         self.setLayout(layout)
 
-    def plot(self, procesamiento, archivo_estaciones):
-        return proceso_gis(self, procesamiento, archivo_estaciones)
+    def plot(self, procesamiento, archivo_estaciones, estaciones_evento=None, estaciones_habilitadas=None, otras_redes=None):
+        return proceso_gis(
+            self,
+            procesamiento,
+            archivo_estaciones,
+            estaciones_evento=estaciones_evento,
+            estaciones_habilitadas=estaciones_habilitadas,
+            otras_redes=otras_redes,
+        )
 
 
 def graficar_catalogo_gis(catalogo):

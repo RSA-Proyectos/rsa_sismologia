@@ -1201,9 +1201,8 @@ class VentanaPrincipal(QMainWindow):
 
     def _establecer_cierre_ventana_habilitado(self, habilitado: bool):
         """
-        Habilita o inhibe visualmente el botón 'X' de la barra de título en Windows
-        sin parpadeo (vía SC_CLOSE) para impedir cerrar el sistema desde un subprograma
-        y obligar a regresar ordenadamente con el botón '← Volver'.
+        Mantiene siempre habilitado el botón 'X' de la barra de título en Windows
+        (se conserva la firma por compatibilidad con llamadores existentes).
         """
         if sys.platform != 'win32':
             return
@@ -1216,27 +1215,18 @@ class VentanaPrincipal(QMainWindow):
                 SC_CLOSE = 0xF060
                 MF_BYCOMMAND = 0x00000000
                 MF_ENABLED = 0x00000000
-                MF_GRAYED = 0x00000001
-                estado = MF_ENABLED if habilitado else MF_GRAYED
-                user32.EnableMenuItem(hmenu, SC_CLOSE, MF_BYCOMMAND | estado)
+                user32.EnableMenuItem(hmenu, SC_CLOSE, MF_BYCOMMAND | MF_ENABLED)
                 user32.DrawMenuBar(hwnd)
         except Exception:
             pass
 
     def closeEvent(self, event):
         """
-        Impide cerrar la aplicación desde la 'X' de la ventana cuando hay un subprograma
-        activo (Informes, Procesamiento, Extracción, etc.) para no perder la perspectiva
-        ni omitir el retorno ordenado por '← Volver'.
+        Permite cerrar la ventana libremente desde la 'X', limpiando antes
+        cualquier subprograma activo para evitar referencias huérfanas.
         """
         if self.widget_activo is not None:
-            event.ignore()
-            QMessageBox.information(
-                self,
-                "Retorno controlado",
-                "Use el botón «← Volver» del módulo activo para regresar a la ventana principal antes de cerrar el sistema.",
-            )
-            return
+            self.limpiar_widget_actual()
         super().closeEvent(event)
 
     def paintEvent(self, event):

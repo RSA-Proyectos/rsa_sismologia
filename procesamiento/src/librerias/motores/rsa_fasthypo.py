@@ -21,7 +21,7 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationTool
 from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -737,6 +737,8 @@ class DialogoLocalizarFastHypo(QDialog):
     directamente desde `fases.py` con las fases picadas precargadas.
     """
 
+    intento_ejecutado = pyqtSignal(object)  # Emite ResultadoLocalizacion o None (Fallido)
+
     def __init__(
         self,
         evento_p: EventoP,
@@ -752,8 +754,6 @@ class DialogoLocalizarFastHypo(QDialog):
             | Qt.WindowCloseButtonHint
         )
         self.resize(1360, 780)
-        # Módulo profundo (nivel 3): deshabilitar la X de la ventana para volver siempre por '← Volver'
-        self.setWindowFlags(self.windowFlags() & ~Qt.WindowCloseButtonHint)
         self.setWindowState(Qt.WindowMaximized)
 
         self.evento_p = evento_p
@@ -1329,7 +1329,9 @@ class DialogoLocalizarFastHypo(QDialog):
             modo_txt = "Fija" if fija else "Libre"
             self.corridas_disponibles.append((z_sem, modo_txt, res))
             self._refrescar_tabla_corridas(len(self.corridas_disponibles) - 1)
+            self.intento_ejecutado.emit(res)
         except Exception as e:
+            self.intento_ejecutado.emit(None)
             QMessageBox.critical(self, "Error en Localización", f"No se pudo localizar el evento:\n{e}")
 
     def ejecutar_multi_profundidad(self) -> None:
@@ -1352,6 +1354,7 @@ class DialogoLocalizarFastHypo(QDialog):
                 errores.append(f"Z={z_sem} km: {e}")
 
         if not self.corridas_disponibles:
+            self.intento_ejecutado.emit(None)
             QMessageBox.critical(self, "Error en Multi-Profundidad", "\n".join(errores))
             return
 
@@ -1360,6 +1363,7 @@ class DialogoLocalizarFastHypo(QDialog):
             key=lambda k: self.corridas_disponibles[k][2].rms,
         )
         self._refrescar_tabla_corridas(idx_mejor)
+        self.intento_ejecutado.emit(self.corridas_disponibles[idx_mejor][2])
 
     def guardar_solucion(self) -> None:
         if self.resultado_actual is None:

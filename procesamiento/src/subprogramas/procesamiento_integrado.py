@@ -21,7 +21,7 @@ if ruta_librerias not in sys.path:
 
 from rsa_io import leer_mseed,lectura_archivo,escritura_archivo,copiar_archivos,Guardar_dia
 from rsa_procesamiento import archivos_fast,guardar_intento,guardar_informacion_diaria,ordenar_y_eliminar_duplicados,verificar_coincidencias,lectura_rsa
-from rsa_utilidades import actualizar_periodos_emitidos_desde_fecha
+from rsa_utilidades import actualizar_periodos_emitidos_desde_fecha, ubicacion
 from metodos_gis_rsa import widget_grafico_mpl
 from metodos_rsa import (
     parametros_estaciones,
@@ -200,7 +200,7 @@ def evaluar_estado_evento(self, nombre_evento):
         and hasattr(self, 'procesamiento')
         and self.procesamiento
         and len(self.procesamiento) > 2
-        and any(len(r) > 2 and r[2] not in ("Inicio", " ") for r in self.procesamiento[1:])
+        and any(len(r) > 2 and str(r[2]).strip() not in ("Inicio", "Final", "") for r in self.procesamiento[1:])
     )
 
     val_mag = None
@@ -217,35 +217,37 @@ def evaluar_estado_evento(self, nombre_evento):
         except (ValueError, TypeError, IndexError):
             pass
 
-    # Prioridad B: procesamiento en memoria si es el evento activo
+    # Prioridad B: procesamiento en memoria si es el evento activo (último intento válido, ignorando Inicio/Final/Fallido)
     if (val_mag is None or val_rms is None) and tiene_proc_en_memoria:
-        fila_mem = self.procesamiento[-1]
-        if len(fila_mem) >= 7 and fila_mem[2] not in ("Inicio", "Fallido"):
-            if val_mag is None:
-                try:
-                    val_mag = float(fila_mem[3])
-                except (ValueError, TypeError, IndexError):
-                    pass
-            if val_rms is None:
-                try:
-                    val_rms = float(fila_mem[6])
-                except (ValueError, TypeError, IndexError):
-                    pass
+        for fila_mem in reversed(self.procesamiento[1:]):
+            if len(fila_mem) >= 7 and str(fila_mem[2]).strip() not in ("Inicio", "Final", "Fallido", ""):
+                if val_mag is None:
+                    try:
+                        val_mag = float(fila_mem[3])
+                    except (ValueError, TypeError, IndexError):
+                        pass
+                if val_rms is None:
+                    try:
+                        val_rms = float(fila_mem[6])
+                    except (ValueError, TypeError, IndexError):
+                        pass
+                break
 
     # Prioridad C: archivo de procesamiento en disco (*_proc.csv)
     if (val_mag is None or val_rms is None) and proc_rows and len(proc_rows) >= 2:
-        fila_disco = proc_rows[-1]
-        if len(fila_disco) >= 7 and fila_disco[2] not in ("Inicio", "Fallido"):
-            if val_mag is None:
-                try:
-                    val_mag = float(fila_disco[3])
-                except (ValueError, TypeError, IndexError):
-                    pass
-            if val_rms is None:
-                try:
-                    val_rms = float(fila_disco[6])
-                except (ValueError, TypeError, IndexError):
-                    pass
+        for fila_disco in reversed(proc_rows[1:]):
+            if len(fila_disco) >= 7 and str(fila_disco[2]).strip() not in ("Inicio", "Final", "Fallido", ""):
+                if val_mag is None:
+                    try:
+                        val_mag = float(fila_disco[3])
+                    except (ValueError, TypeError, IndexError):
+                        pass
+                if val_rms is None:
+                    try:
+                        val_rms = float(fila_disco[6])
+                    except (ValueError, TypeError, IndexError):
+                        pass
+                break
 
     # Prioridad D: lectura directa del archivo RSA si existe
     if (val_mag is None or val_rms is None) and existe_fast:
@@ -461,6 +463,8 @@ class Procesar_evento(QWidget):
 
         # Control del mapa y redibujado diferido
         self.widget_central_activo = None
+        self._vista_derecha_actual = "mapa"
+        self._aplicar_filtros_senales = False
 
         # Control del hilo de monitoreo
         self.file_monitor = None
@@ -518,6 +522,10 @@ class Procesar_evento(QWidget):
             self.ui.checkBox_omitir_pdf_temporal.setChecked(es_admin_rsa)
 
         # Botones
+        if hasattr(self.ui, 'Lbl_submensajes'):
+            self.ui.Lbl_submensajes.setWordWrap(True)
+            self.ui.Lbl_submensajes.setAlignment(Qt.AlignJustify | Qt.AlignTop)
+
         self.ui.Btn_eventos.clicked.connect(self.guardar_evento)
         self.ui.Btn_Salir.clicked.connect(self.Salir_)
         self.ui.Btn_procesar.clicked.connect(self.procesar_)
@@ -679,39 +687,50 @@ class Procesar_evento(QWidget):
     def _estaciones_devuelven_cambios(self, habilitados, filtros_nuevos):
         """
         estaciones_ envía estaciones habilitadas y nuevos filtros.
-
-        Aquí solo actualizamos estructuras internas.
-        El guardado en archivos se hace cuando el usuario guarda evento.
+        Solo reescribe la matriz diaria en disco si hubo cambios reales.
         """
         try:
-            # 1. Actualizar lista de estaciones habilitadas
-            self.estaciones_eventos = habilitados[:]  # lista de índices reales
-
-            # 2. Actualizar los filtros modificados
-            self.filtros_estaciones = filtros_nuevos[:]  # lista "OOffss"
-
-            # 3. Actualizar las estructuras del evento en memoria
             idx_evento = self.indice_evento_procesar
+            if idx_evento is None or idx_evento < 0 or idx_evento >= len(self.eventos):
+                return
 
+            hubo_cambios = False
             for i, canal_real in enumerate(self.estaciones_eventos_total):
+                if i >= len(filtros_nuevos) or (canal_real + 3) >= len(self.eventos[idx_evento]):
+                    continue
                 aux_cadena = self.eventos[idx_evento][canal_real + 3]
+                if aux_cadena == '-':
+                    continue
 
-                # Valor habilitado
                 hab = '1' if canal_real in habilitados else '0'
-
-                # filtro concatenado
                 filtro = filtros_nuevos[i]
-
-                # nueva cadena final
                 nueva = aux_cadena[:5] + hab + filtro
 
-                self.eventos[idx_evento][canal_real + 3] = nueva
+                if nueva != aux_cadena:
+                    self.eventos[idx_evento][canal_real + 3] = nueva
+                    hubo_cambios = True
 
-            # 4. Señal discreta en pantalla
-            self.mostrar_submensaje("Cambios almacenados (no guardados en disco aún).")
-            self.guardar_matriz_eventos_csv()
+            self.estaciones_eventos = habilitados[:]
+            self.filtros_estaciones = filtros_nuevos[:]
+
+            if hubo_cambios:
+                self.mostrar_submensaje("Cambios de estaciones y filtros guardados.")
+                self.guardar_matriz_eventos_csv()
         except Exception as e:
             print("Error en _estaciones_devuelven_cambios:", e)
+
+    def _volcar_cambios_estaciones_activas(self):
+        """Guarda en memoria/CSV los cambios pendientes del panel estaciones_ antes de cambiar de evento o procesar."""
+        if (
+            self.widget_central_activo is not None
+            and self.evento_procesar
+            and self._tiene_permiso_sobre_evento_actual()
+        ):
+            try:
+                habil, filtros = self.widget_central_activo._recopilar_cambios()
+                self._estaciones_devuelven_cambios(habil, filtros)
+            except Exception as e:
+                print("Aviso volcando cambios de estaciones_:", e)
 
 
 
@@ -934,12 +953,16 @@ class Procesar_evento(QWidget):
         if hasattr(self, 'widget_mapa') and self.widget_mapa is not None:
             self.widget_mapa.setVisible(False)
 
-    def incrustar_estaciones(self):
+    def incrustar_estaciones(self, bloquear_carga=False):
         """
         Incrusta estaciones_ en el panel central y conecta sus señales.
+        - `bloquear_carga=False` (modo normal / FastHypo): mantiene `grupo_carga`
+          habilitado para cambiar de evento libremente viendo estaciones, mapa y señales.
+        - `bloquear_carga=True` (modo Virtual / ProcesoV2): bloquea `grupo_carga`
+          mientras el hilo espera los archivos del Virtual.
         """
         from PyQt5.QtWidgets import QSizePolicy
-        self.ui.grupo_carga.setEnabled(False)
+        self.ui.grupo_carga.setEnabled(not bloquear_carga)
         # limpiar panel central
         self.limpiar_panel_central()
         self.pagina = 0
@@ -948,12 +971,15 @@ class Procesar_evento(QWidget):
             self.panel_derecho.layout().addWidget(self.widget_mapa)
         self.widget_mapa.setVisible(True)
 
-        # crear instancia
+        # crear instancia preservando vista activa (Mapa o Señales) y estado de filtros
         self.widget_central_activo = estaciones_(
             self.estaciones_eventos,
             self.filtros_estaciones,
             self._obtener_responsable_virtual(),
-            parent=self
+            parent=self,
+            modo_virtual=bloquear_carga,
+            vista_inicial=self._vista_derecha_actual,
+            aplicar_filtros_inicial=self._aplicar_filtros_senales,
             )
 
         # conectar señales de estaciones_
@@ -984,6 +1010,7 @@ class Procesar_evento(QWidget):
 
 
     def invertir_mapa_seniales(self, modo):
+        self._vista_derecha_actual = "mapa" if modo == "mapa" else "senales"
         # Limpia el panel derecho
         for i in reversed(range(self.panel_derecho.layout().count())):
             w = self.panel_derecho.layout().itemAt(i).widget()
@@ -997,13 +1024,13 @@ class Procesar_evento(QWidget):
             self.widget_mapa.setVisible(True)
             self.actualizar_mapa(self.procesamiento)
 
-
         else:  # "senales"
             self.pagina = 0
             self.panel_derecho.layout().addWidget(self.canvas)
             self.canvas.setVisible(True)
             if self.widget_central_activo is not None:
                 self.widget_central_activo.Graficar_()
+            self._mostrar_ubicacion_en_mensaje()
 
 
 
@@ -1200,29 +1227,108 @@ class Procesar_evento(QWidget):
             # Aquí podrías activar banderas específicas de modo revisión
             pass
 
+    def _mostrar_ubicacion_en_mensaje(self, bandera=None):
+        """Muestra la localización en letras del sismo actual y referencias de otras redes en Lbl_submensajes."""
+        lat_u, lon_u, prof_u, mag_u = None, None, None, None
+        for i in range(len(self.procesamiento) - 1, 1, -1):
+            fila_p = self.procesamiento[i]
+            if len(fila_p) >= 6 and str(fila_p[2]).strip() not in ("Fallido", "Inicio", "Final", ""):
+                try:
+                    lat_u = float(fila_p[4])
+                    lon_u = float(fila_p[5])
+                    prof_u = fila_p[2]
+                    mag_u = fila_p[3]
+                    break
+                except Exception:
+                    continue
+
+        ubi_txt = str(getattr(self, '_ubicacion_evento_texto', '') or '').strip()
+        if (not ubi_txt) and lat_u is not None and lon_u is not None and (lat_u != 0.0 or lon_u != 0.0):
+            try:
+                ubi_txt = ubicacion(lat_u, lon_u)
+                self._ubicacion_evento_texto = ubi_txt
+            except Exception:
+                ubi_txt = ""
+
+        otras = getattr(self, 'otras_redes_evento', None) or []
+        if (not ubi_txt) and otras:
+            ubi_txt = str(otras[0].get('ubicacion', '') or '').strip()
+
+        resumen_refs = ""
+        if otras:
+            partes_ref = [
+                f"{r['fuente']} M{r['mag']}" if r.get('mag') else r['fuente']
+                for r in otras if r.get('fuente')
+            ]
+            if partes_ref:
+                resumen_refs = " | Ref: " + " · ".join(partes_ref)
+
+        nota_cobertura = ""
+        if isinstance(bandera, (list, tuple)):
+            if bandera[0]:
+                nota_cobertura = "Procesar con 6 fases mínimo."
+            elif bandera[1]:
+                nota_cobertura = "Procesar con fases claras."
+            else:
+                nota_cobertura = "No Procesar."
+
+        if ubi_txt:
+            detalle = f"Ubicación: {ubi_txt}"
+            if mag_u not in (None, '', ' ') and prof_u not in (None, '', ' '):
+                detalle += f" | M {mag_u} · Prof. {prof_u} km"
+            detalle += resumen_refs
+            if nota_cobertura:
+                detalle += f" ({nota_cobertura})"
+            self.mostrar_submensaje(detalle)
+        elif resumen_refs:
+            self.mostrar_submensaje(resumen_refs.lstrip(" |"))
+        elif nota_cobertura:
+            self.mostrar_submensaje(nota_cobertura)
+        elif not self.procesamiento:
+            self.mostrar_submensaje("Evento sin localización aún.")
+
     def actualizar_mapa(self, procesamiento):
         """
-        Redibuja inmediatamente usando los datos del procesamiento.
+        Redibuja inmediatamente el mapa GIS con la localización del evento,
+        referencias de Otras Redes (2.º/3.er punto) y las estaciones
+        (aportantes en azul, no aportantes en gris), y muestra en Lbl_submensajes
+        la localización en letras del sismo.
         """
         try:
+            est_totales = getattr(self, 'estaciones_eventos_total', None) or getattr(self, 'estaciones_eventos', [])
+            habil_actual = None
+            if getattr(self, 'widget_central_activo', None) is not None:
+                try:
+                    habil_actual, _ = self.widget_central_activo._recopilar_cambios()
+                except Exception:
+                    habil_actual = None
+            if habil_actual is None and self.evento_procesar:
+                habil_actual = [
+                    int(c) for c in est_totales
+                    if (int(c) + 3) < len(self.evento_procesar)
+                    and str(self.evento_procesar[int(c) + 3])[5:6] == '1'
+                ]
+            otras_redes = getattr(self, 'otras_redes_evento', None) or []
+
             if not procesamiento:
-                self.widget_mapa.plot([], self.directorios['archivo_estaciones'])
-                self.mostrar_submensaje("Mapa listo — sin intento aún.")
+                self.widget_mapa.plot(
+                    [],
+                    self.directorios['archivo_estaciones'],
+                    estaciones_evento=est_totales,
+                    estaciones_habilitadas=habil_actual,
+                    otras_redes=otras_redes,
+                )
+                self._mostrar_ubicacion_en_mensaje()
                 return
 
             bandera = self.widget_mapa.plot(
                 procesamiento,
-                self.directorios['archivo_estaciones']
+                self.directorios['archivo_estaciones'],
+                estaciones_evento=est_totales,
+                estaciones_habilitadas=habil_actual,
+                otras_redes=otras_redes,
             )
-
-            # Manejo de textos
-            if isinstance(bandera, (list, tuple)):
-                if bandera[0]:
-                    self.mostrar_submensaje("Procesar con 6 fases mínimo.")
-                elif bandera[1]:
-                    self.mostrar_submensaje("Procesar con fases claras.")
-                else:
-                    self.mostrar_submensaje("No Procesar.")
+            self._mostrar_ubicacion_en_mensaje(bandera)
 
         except Exception as e:
             print("Error al redibujar mapa:", e)
@@ -1399,9 +1505,15 @@ class Procesar_evento(QWidget):
 
     def preparar_evento(self, text):
         """
-        Escoge el evento actual desde el combo y prepara estructuras internas
-        de estaciones, filtros y archivo de procesamiento.
+        Escoge el evento actual desde el combo, prepara estructuras internas
+        de estaciones, filtros y archivo de procesamiento, y muestra siempre
+        el panel de estaciones aportantes + mapa GIS / señales sin bloquear
+        la selección de eventos.
         """
+        # Guardar cambios de estaciones/filtros del evento previo si los hubiera
+        if not getattr(self, 'bandera_virtual', False):
+            self._volcar_cambios_estaciones_activas()
+
         self.evento_procesar = ''
         for i, evento in enumerate(self.eventos):
             if evento[1] == self.ui.cmbx_eventos.currentText():
@@ -1410,6 +1522,8 @@ class Procesar_evento(QWidget):
                 self.parametro = evento[0] + "  " + evento[1] + "  " + evento[2]
                 break
         if not self.evento_procesar:
+            self.en_estaciones = False
+            self.limpiar_panel_central()
             return
 
         aux = int(self.evento_procesar[1][-10:-4])
@@ -1453,10 +1567,92 @@ class Procesar_evento(QWidget):
         )
         self.estaciones_eventos_total = self.estaciones_eventos
 
-        # Cada vez que se prepara evento, limpiar procesamiento actual
-        self.procesamiento = []
-        if self.en_estaciones:
-            self.actualizar_mapa(self.procesamiento)
+        # Cargar procesamiento histórico existente (_proc.csv) o localización del catálogo/.rsa
+        # para mostrar el epicentro y la ubicación en letras de inmediato en la vista previa
+        archivo_ev_nom = self.evento_procesar[1]
+        self.archivo = os.path.join(
+            self.directorios["Directorio_trabajo"],
+            archivo_ev_nom[:8] + archivo_ev_nom[9:15]
+        )
+        dirs_ev = obtener_directorios(self.archivo)
+        self.directorios["archivo_procesamiento"] = dirs_ev.get("archivo_procesamiento", "")
+        self._ubicacion_evento_texto = ""
+        if os.path.exists(self.directorios["archivo_procesamiento"]):
+            self.procesamiento = lectura_archivo(self.directorios["archivo_procesamiento"]) or []
+        else:
+            self.procesamiento = []
+
+        tiene_loc_valida = any(
+            len(f) >= 6 and str(f[2]).strip() not in ("Fallido", "Inicio", "Final", "") and str(f[4]).strip() not in ("", " ")
+            for f in self.procesamiento[2:]
+        )
+
+        # Recolectar TODAS las filas coincidentes del catálogo: solución RSA y referencias de Otras Redes (IGEPN, USGS, etc.)
+        self.otras_redes_evento = []
+        fila_cat = None
+        ev_norm = Path(archivo_ev_nom).stem.replace('_', '')
+        vistas_red = set()
+        for fila_c in (self.catalogo[1:] if len(self.catalogo) > 1 else []):
+            if len(fila_c) > 18:
+                c_ruta = str(fila_c[18]).strip()
+                if c_ruta == archivo_ev_nom or Path(c_ruta).stem.replace('_', '') == ev_norm:
+                    fuente_c = str(fila_c[17]).strip().upper() if len(fila_c) > 17 else 'RSA'
+                    if fuente_c in ('', 'RSA'):
+                        if fila_cat is None:
+                            fila_cat = fila_c
+                    else:
+                        try:
+                            lat_r = float(fila_c[7])
+                            lon_r = float(fila_c[8])
+                            clave_r = (fuente_c, round(lat_r, 4), round(lon_r, 4))
+                            if clave_r not in vistas_red:
+                                vistas_red.add(clave_r)
+                                self.otras_redes_evento.append({
+                                    'fuente': fuente_c,
+                                    'lat': lat_r,
+                                    'lon': lon_r,
+                                    'prof': str(fila_c[9]).strip() if len(fila_c) > 9 else '',
+                                    'mag': str(fila_c[15]).strip() if len(fila_c) > 15 else '',
+                                    'tipo_mag': str(fila_c[16]).strip() if len(fila_c) > 16 else '',
+                                    'ubicacion': str(fila_c[19]).strip() if len(fila_c) > 19 else '',
+                                })
+                        except Exception:
+                            pass
+
+        if self.evento_procesar[2] == 'SISMO':
+            if fila_cat is not None:
+                if len(fila_cat) > 19 and str(fila_cat[19]).strip():
+                    self._ubicacion_evento_texto = str(fila_cat[19]).strip()
+                if not tiene_loc_valida:
+                    try:
+                        lat_c = float(fila_cat[7])
+                        lon_c = float(fila_cat[8])
+                        prof_c = str(fila_cat[9]).strip()
+                        mag_c = str(fila_cat[15]).strip()
+                        rms_c = str(fila_cat[10]).strip()
+                        self.procesamiento = [
+                            [' ', "Fecha_Hora", "Prof.(km)", "Magn.", "Lat.", "Long.", "rms"],
+                            ['0', "", "Inicio", " ", " ", " ", " "],
+                            ['1', "", prof_c, mag_c, str(lat_c), str(lon_c), rms_c],
+                        ]
+                        tiene_loc_valida = True
+                    except Exception:
+                        pass
+
+            # Segundo respaldo: leer archivo .rsa directamente si aún no aparece en _cat.csv ni _proc.csv
+            if not tiene_loc_valida:
+                try:
+                    res_rsa = lectura_rsa(archivo_ev_nom, self.directorio_trabajo, '')
+                    if res_rsa is not None and res_rsa != 1 and len(res_rsa[0]) >= 20:
+                        ds = res_rsa[0]
+                        self._ubicacion_evento_texto = str(ds[19]).strip()
+                        self.procesamiento = [
+                            [' ', "Fecha_Hora", "Prof.(km)", "Magn.", "Lat.", "Long.", "rms"],
+                            ['0', "", "Inicio", " ", " ", " ", " "],
+                            ['1', "", str(ds[9]), str(ds[15]), str(ds[7]), str(ds[8]), str(ds[10])],
+                        ]
+                except Exception:
+                    pass
 
         es_no_reportable = self.evento_procesar[2] in ('Ruido', 'CONTROL')
         tiene_permiso = self._tiene_permiso_sobre_evento_actual()
@@ -1472,6 +1668,11 @@ class Procesar_evento(QWidget):
             self.ui.Btn_acelerograma.setEnabled((not es_no_reportable) and tiene_permiso)
         if hasattr(self.ui, 'Btn_insertar'):
             self.ui.Btn_insertar.setEnabled((not es_no_reportable) and tiene_permiso)
+
+        # Mostrar siempre la vista previa de estaciones aportantes manteniendo Mapa o Señales
+        self.en_estaciones = True
+        self.incrustar_estaciones(bloquear_carga=False)
+        self.invertir_mapa_seniales(self._vista_derecha_actual)
 
         if not tiene_permiso:
             self.mostrar_submensaje(
@@ -1645,6 +1846,9 @@ class Procesar_evento(QWidget):
             )
             return
 
+        # Guardar cualquier ajuste previo de estaciones/filtros antes de lanzar FastHypo o Virtual
+        self._volcar_cambios_estaciones_activas()
+
         archivo = self.evento_procesar[1]
         resp_virtual = self._obtener_responsable_virtual()
 
@@ -1775,22 +1979,18 @@ class Procesar_evento(QWidget):
                 self.activar_hilo()
 
         else:
-            # Evento NO SISMO → solo mensaje
+            # Evento NO SISMO → estaciones_ ya está abierta; guardar ajustes y sincronizar
             self.bandera_virtual = False
-            msg = QMessageBox(
-                QMessageBox.Information,
-                "¡AVISO IMPORTANTE!",
-                "Modificacion de aportes de estaciones y filtros"
-            )
-            msg.setWindowFlags(msg.windowFlags() | Qt.WindowStaysOnTopHint)
-            msg.exec_()
+            self.sincronizar_archivos_dia_y_periodos()
+            self.mostrar_submensaje("Aportes de estaciones y filtros actualizados.")
+            return
 
         # ==============================================================
-        # (5) Finalmente abrir estaciones_ dentro del panel central
+        # (5) En modo Virtual (SISMO): bloquear grupo_carga hasta finalizar Virtual
         # ==============================================================
 
         self.en_estaciones = True
-        self.incrustar_estaciones()
+        self.incrustar_estaciones(bloquear_carga=True)
 
     def _abrir_fases_python(self, evento_sis):
         """
@@ -1855,15 +2055,26 @@ class Procesar_evento(QWidget):
             # 2) Sincronizar archivos oficiales del día (_cat, _rep, _res, .xml) y cascada
             self.sincronizar_archivos_dia_y_periodos()
 
-            # 3) Actualizar historial de intentos de localización (_proc.csv) si existe .rsa en host
-            if evento_prev and hasattr(self, 'procesamiento'):
+            # 3) Actualizar historial de intentos (_proc.csv) solo si fases.py no lo registró ya en disco
+            if evento_prev:
                 try:
-                    self.procesamiento = guardar_intento(
-                        evento_prev,
-                        self.directorio_trabajo,
-                        '',
-                        self.procesamiento,
+                    ev_stem = Path(evento_prev).stem.replace('_', '')
+                    dirs_ret = obtener_directorios(os.path.join(self.directorio_trabajo, ev_stem[:14])) if len(ev_stem) >= 14 else {}
+                    ruta_proc_ret = dirs_ret.get('archivo_procesamiento', '')
+                    proc_disco = lectura_archivo(ruta_proc_ret) if (ruta_proc_ret and os.path.exists(ruta_proc_ret)) else []
+                    ya_tiene_intento = any(
+                        len(f) >= 7 and str(f[2]).strip() not in ("Inicio", "Final", "Fallido", "")
+                        for f in proc_disco[1:]
                     )
+                    if not ya_tiene_intento and hasattr(self, 'procesamiento'):
+                        self.procesamiento = guardar_intento(
+                            evento_prev,
+                            self.directorio_trabajo,
+                            '',
+                            self.procesamiento,
+                        )
+                        if ruta_proc_ret:
+                            escritura_archivo(ruta_proc_ret, self.procesamiento)
                 except Exception:
                     pass
 
@@ -1885,18 +2096,18 @@ class Procesar_evento(QWidget):
                             idx_ev = k_c
                             break
                 if idx_ev != -1:
+                    self.ui.cmbx_eventos.blockSignals(True)
                     self.ui.cmbx_eventos.setCurrentIndex(idx_ev)
+                    self.ui.cmbx_eventos.blockSignals(False)
                     try:
                         self.preparar_evento(self.ui.cmbx_eventos.currentText())
                     except Exception:
                         pass
             self.actualizar_estilo_combo_actual()
 
-            # 5) Refrescar mapa GIS y abrir estaciones_ para ajustar aportes HAB / filtros
-            self.en_estaciones = True
-            self.invertir_mapa_seniales("mapa")
-            self.incrustar_estaciones()
-            self.mostrar_submensaje("Fases/FASTHYPO finalizado. Revise aportes, Cambiar a, Otras Redes o reportes.")
+            # 5) Mantener grupo_carga habilitado con estaciones_ y mapa GIS ya actualizados por preparar_evento()
+            self.ui.grupo_carga.setEnabled(True)
+            self.mostrar_submensaje("Fases/FASTHYPO finalizado. Mapa y estaciones actualizados; puede continuar con otro evento.")
         except Exception as e_ret:
             print(f"Aviso al retornar de Fases/FASTHYPO: {e_ret}")
         finally:
@@ -1972,6 +2183,7 @@ class Procesar_evento(QWidget):
         Preserva íntegramente el estado y acceso a procesamiento para que el usuario
         pueda corregir cualquier evento durante la revisión del PDF.
         """
+        self._volcar_cambios_estaciones_activas()
         print("Saliendo sin procesamiento", self.horario)
 
         # Reglas de interfaz: radio buttons y checkbox de detalles
@@ -2272,10 +2484,13 @@ class estaciones_(QWidget):
     senal_cambios_estaciones = pyqtSignal(list, list)  # (indices habilitados, filtros)
     senal_cambio_vista = pyqtSignal(str)   # "mapa" o "senales"
 
-    def __init__(self, estaciones_eventos, filtros, responsable, parent=None):
+    def __init__(self, estaciones_eventos, filtros, responsable, parent=None, modo_virtual=False, vista_inicial="mapa", aplicar_filtros_inicial=False):
         super().__init__(parent)
         self.setWindowTitle("ESTACIONES")
         self.parent = parent
+        self.modo_virtual = modo_virtual
+        self.vista_inicial = vista_inicial
+        self.aplicar_filtros_inicial = aplicar_filtros_inicial
         self.parametros = parametros_estaciones()
         self.estaciones_eventos = estaciones_eventos[:]        # lista de índices de estaciones (0..N)
         self.filtros = filtros[:]                              # lista de strings “OOffss” por estación
@@ -2300,9 +2515,6 @@ class estaciones_(QWidget):
         self._crear_cabeceras()
         self._crear_tabla_estaciones()
         self._crear_botones_accion()
-
-        # Control de mapa inicial
-        QTimer.singleShot(200, self._emitir_ubicacion_inicial)
 
     # ===============================================================
     #  CREAR CABECERAS
@@ -2340,10 +2552,15 @@ class estaciones_(QWidget):
             self.lbl_codigo[fila] = QLabel(codigo, self)
             self.lbl_codigo[fila].setGeometry(148, fila * 25 + 45, 55, 20)
 
-            # Habilitación
+            # Habilitación (aportante / no aportante — interactivo con gris en fila, mapa y señales)
+            es_aportante = (str(dato)[5:6] == '1')
             self.ck_box_hab_canal[fila] = QCheckBox(self)
             self.ck_box_hab_canal[fila].setGeometry(208, fila * 25 + 45, 20, 20)
-            self.ck_box_hab_canal[fila].setChecked(dato[5:6] == '1')
+            self.ck_box_hab_canal[fila].setChecked(es_aportante)
+            self._aplicar_estilo_fila_estacion(fila, es_aportante)
+            self.ck_box_hab_canal[fila].toggled.connect(
+                lambda checked, idx=fila: self._al_cambiar_hab_estacion(idx, checked)
+            )
 
             # Canal físico (1,2,3) — tolerante si el token en 000000.csv es '-' o incompleto
             self.spbox_canal[fila] = QSpinBox(self)
@@ -2388,40 +2605,98 @@ class estaciones_(QWidget):
             self.spbox_fil_fsup[fila].setRange(5, 20)
             self.spbox_fil_fsup[fila].setValue(fsup if orden else 10)
 
+            # Actualización interactiva cuando está activo "Aplicar filtros" en vista Señales
+            self.ck_box_filtro[fila].toggled.connect(self._al_cambiar_parametro_filtro)
+            self.spbox_fil_orden[fila].valueChanged.connect(self._al_cambiar_parametro_filtro)
+            self.spbox_fil_finf[fila].valueChanged.connect(self._al_cambiar_parametro_filtro)
+            self.spbox_fil_fsup[fila].valueChanged.connect(self._al_cambiar_parametro_filtro)
+
     # ===============================================================
     #  BOTONES
     # ===============================================================
 
     def _crear_botones_accion(self):
+        es_senales = (self.vista_inicial == "senales")
+
         # Botón eventual de avance de página (solo visible cuando se selecciona "Señales")
         self.Btn_pagina = QPushButton("Av. Pág", self)
-        self.Btn_pagina.setGeometry(190, 500, 85, 25)
-        self.Btn_pagina.setVisible(False)
+        self.Btn_pagina.setGeometry(175, 500, 75, 25)
+        self.Btn_pagina.setVisible(es_senales)
         self.Btn_pagina.clicked.connect(self.cambio_pagina)
 
-        # Salir (reubicado a la izquierda dentro del ancho de la tabla para ampliar zona gráfica)
-        self.Btn_salir = QPushButton("Salir", self)
-        self.Btn_salir.setGeometry(405, 500, 80, 25)
+        # Checkbox para aplicar o no los filtros Butterworth configurados sobre las señales
+        self.ck_aplicar_filtros = QCheckBox("Aplicar filtros", self)
+        self.ck_aplicar_filtros.setGeometry(260, 500, 115, 25)
+        self.ck_aplicar_filtros.setChecked(self.aplicar_filtros_inicial)
+        self.ck_aplicar_filtros.setVisible(es_senales)
+        self.ck_aplicar_filtros.toggled.connect(self._al_cambiar_aplicar_filtros)
+
+        # Botón Finalizar Virtual (solo visible cuando está activo el modo Virtual)
+        self.Btn_salir = QPushButton("Finalizar Virtual", self)
+        self.Btn_salir.setGeometry(385, 500, 100, 25)
+        self.Btn_salir.setVisible(bool(self.modo_virtual))
         self.Btn_salir.clicked.connect(self.close)
-        
+
         # ----------- OPCIONES DE VISTA -----------
         self.radio_mapa = QRadioButton("Mapa", self)
-        self.radio_mapa.setGeometry(15, 500, 75, 25)
-        self.radio_mapa.setChecked(True)
+        self.radio_mapa.setGeometry(15, 500, 70, 25)
+        self.radio_mapa.setChecked(not es_senales)
         self.radio_mapa.toggled.connect(self._al_cambiar_vista_mapa)
 
         self.radio_senales = QRadioButton("Señales", self)
-        self.radio_senales.setGeometry(95, 500, 85, 25)
+        self.radio_senales.setGeometry(90, 500, 80, 25)
+        self.radio_senales.setChecked(es_senales)
         self.radio_senales.toggled.connect(self._al_cambiar_vista_senales)
+
+    def _al_cambiar_aplicar_filtros(self, estado):
+        if self.parent is not None:
+            self.parent._aplicar_filtros_senales = bool(estado)
+        if hasattr(self, 'radio_senales') and self.radio_senales.isChecked():
+            self.Graficar_()
+
+    def _al_cambiar_parametro_filtro(self, *_args):
+        try:
+            habil, filtros = self._recopilar_cambios()
+            self.senal_cambios_estaciones.emit(habil, filtros)
+            if (
+                hasattr(self, 'radio_senales') and self.radio_senales.isChecked()
+                and hasattr(self, 'ck_aplicar_filtros') and self.ck_aplicar_filtros.isChecked()
+            ):
+                self.Graficar_()
+        except Exception:
+            pass
+
+    def _aplicar_estilo_fila_estacion(self, fila, es_aportante):
+        """Muestra en gris las estaciones no aportantes y en negro las aportantes."""
+        estilo = "color: #111827;" if es_aportante else "color: #9ca3af;"
+        if fila in self.lbl_nombre:
+            self.lbl_nombre[fila].setStyleSheet(estilo)
+        if fila in self.lbl_codigo:
+            self.lbl_codigo[fila].setStyleSheet(estilo)
+
+    def _al_cambiar_hab_estacion(self, fila, es_aportante):
+        """Actualiza interactivamente color de fila, matriz del evento y vista activa (Mapa o Señales)."""
+        self._aplicar_estilo_fila_estacion(fila, es_aportante)
+        try:
+            habil, filtros = self._recopilar_cambios()
+            self.senal_cambios_estaciones.emit(habil, filtros)
+            if hasattr(self, 'radio_senales') and self.radio_senales.isChecked():
+                self.Graficar_()
+            else:
+                self.senal_actualizar_mapa.emit()
+        except Exception as e:
+            print("Aviso al cambiar estado aportante:", e)
 
     def _al_cambiar_vista_mapa(self, estado):
         if estado:
             self.Btn_pagina.setVisible(False)
+            self.ck_aplicar_filtros.setVisible(False)
             self.senal_cambio_vista.emit("mapa")
 
     def _al_cambiar_vista_senales(self, estado):
         if estado:
             self.Btn_pagina.setVisible(True)
+            self.ck_aplicar_filtros.setVisible(True)
             self.senal_cambio_vista.emit("senales")
 
     def cambio_pagina(self):
@@ -2435,9 +2710,21 @@ class estaciones_(QWidget):
     #  UBICACIÓN / MAPA
     # ===============================================================
 
+    def _guardar_cambios_en_linea(self):
+        """Guarda cambios de estaciones HAB y filtros sin cerrar ni bloquear el selector de eventos."""
+        try:
+            habil, filtros = self._recopilar_cambios()
+            self.senal_cambios_estaciones.emit(habil, filtros)
+            if self.parent is not None:
+                self.parent.sincronizar_archivos_dia_y_periodos()
+                self.parent.mostrar_submensaje("Aportes de estaciones y filtros guardados.")
+        except Exception as e:
+            print("Error guardando cambios en línea:", e)
+
     def _emitir_ubicacion_inicial(self):
         """Se usa cuando aparece la ventana por primera vez."""
-        self.senal_actualizar_mapa.emit()
+        if self.parent is not None and getattr(self.parent, 'widget_central_activo', None) is self:
+            self.senal_actualizar_mapa.emit()
 
     def _emitir_ubicacion(self):
         """Llama al padre para actualizar mapa."""
@@ -2450,18 +2737,27 @@ class estaciones_(QWidget):
     def Graficar_(self):
 
         try:
-            archivo = self.parent.evento_procesar[1]
-            archivo = os.path.join(
-                self.parent.directorio_trabajo,
-                archivo[:8] + archivo[9:15]
-            )
-
-            trc = leer_mseed(archivo, 1)
+            # Reutilizar trCanal ya cargado en memoria por preparar_evento para evitar lecturas repetidas de disco
+            trc = getattr(self.parent, 'trCanal', None)
+            if not trc:
+                archivo = self.parent.evento_procesar[1]
+                archivo = os.path.join(
+                    self.parent.directorio_trabajo,
+                    archivo[:8] + archivo[9:15]
+                )
+                trc = leer_mseed(archivo, 1)
+                self.parent.trCanal = trc
             self.trCanal = trc
 
             t0 = trc[self.estaciones_eventos[0]][0].stats.starttime
             t1 = trc[self.estaciones_eventos[0]][0].stats.endtime
 
+            habil_actual, filtros_actual = self._recopilar_cambios()
+            mapa_filtros = {
+                int(self.estaciones_eventos[i]): filtros_actual[i]
+                for i in range(min(len(self.estaciones_eventos), len(filtros_actual)))
+            }
+            aplicar_fil = bool(hasattr(self, 'ck_aplicar_filtros') and self.ck_aplicar_filtros.isChecked())
             grafico_evento_int(
                 self.parent.visor,
                 trc,
@@ -2470,8 +2766,13 @@ class estaciones_(QWidget):
                 self.estaciones_eventos,
                 self.parametros['HAB_GRAFICO'],
                 0,
-                self.parent.pagina
+                self.parent.pagina,
+                estaciones_habilitadas=habil_actual,
+                filtros_estaciones=mapa_filtros,
+                aplicar_filtros=aplicar_fil,
+                preservar_traza=True,
             )
+            self.parent.canvas.draw_idle()
         except Exception as e:
             print("Error en graficar:", e)
 
