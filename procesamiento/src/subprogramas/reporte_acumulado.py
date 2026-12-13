@@ -157,6 +157,33 @@ class VentanaEstaciones(QtWidgets.QDialog):
         self.scroll_area.setWidget(self.scroll_widget)
         layout_principal.addWidget(self.scroll_area)
 
+        # 3b. Extracción opcional de paquete independiente (Reporte + señales .mseed en AAAA/AAAA_MM/AAAA_MM_DD)
+        caja_paquete = QtWidgets.QGroupBox("Paquete Independiente (Reporte + Señales .mseed)")
+        layout_paq = QtWidgets.QVBoxLayout(caja_paquete)
+        layout_paq.setSpacing(6)
+
+        self.chk_exportar_paquete = QtWidgets.QCheckBox(
+            "Extraer reporte y señales .mseed seleccionadas a un directorio independiente"
+        )
+        self.chk_exportar_paquete.setChecked(False)
+        self.chk_exportar_paquete.setToolTip(
+            "Guarda el PDF, los CSV y únicamente las señales .mseed de las estaciones filtradas "
+            "en la carpeta elegida (estructura AAAA/AAAA_MM/AAAA_MM_DD), sin escribir en DIA/."
+        )
+        layout_paq.addWidget(self.chk_exportar_paquete)
+
+        fila_dir_paq = QtWidgets.QHBoxLayout()
+        self.txt_dir_paquete = QtWidgets.QLineEdit()
+        self.txt_dir_paquete.setReadOnly(True)
+        self.txt_dir_paquete.setPlaceholderText("Seleccione la carpeta destino independiente...")
+        self.txt_dir_paquete.setEnabled(False)
+        self.btn_dir_paquete = QtWidgets.QPushButton("Carpeta...")
+        self.btn_dir_paquete.setEnabled(False)
+        fila_dir_paq.addWidget(self.txt_dir_paquete, 1)
+        fila_dir_paq.addWidget(self.btn_dir_paquete)
+        layout_paq.addLayout(fila_dir_paq)
+        layout_principal.addWidget(caja_paquete)
+
         # 4. Botones simples (menos es más)
         botones_layout = QtWidgets.QHBoxLayout()
         self.btn_marcar_todos = QtWidgets.QPushButton("Marcar todos")
@@ -179,6 +206,8 @@ class VentanaEstaciones(QtWidgets.QDialog):
         self.filtro_sismicos.stateChanged.connect(self.actualizar_estaciones)
         self.filtro_acelerograficos.stateChanged.connect(self.actualizar_estaciones)
         self.chk_filtrar_acel.stateChanged.connect(self._toggle_spin_umbral)
+        self.chk_exportar_paquete.stateChanged.connect(self._toggle_exportar_paquete)
+        self.btn_dir_paquete.clicked.connect(self._seleccionar_dir_paquete)
         self.btn_marcar_todos.clicked.connect(self.marcar_todos)
         self.btn_desmarcar_todos.clicked.connect(self.desmarcar_todos)
         self.btn_salir.clicked.connect(self.close)
@@ -187,6 +216,27 @@ class VentanaEstaciones(QtWidgets.QDialog):
 
     def _toggle_spin_umbral(self):
         self.spin_umbral.setEnabled(self.chk_filtrar_acel.isChecked())
+
+    def _toggle_exportar_paquete(self):
+        activo = self.chk_exportar_paquete.isChecked()
+        self.txt_dir_paquete.setEnabled(activo)
+        self.btn_dir_paquete.setEnabled(activo)
+
+    def _seleccionar_dir_paquete(self):
+        dir_ini = self.txt_dir_paquete.text().strip() or os.path.expanduser("~")
+        carpeta = QFileDialog.getExistingDirectory(
+            self,
+            "Seleccionar directorio independiente para reporte y señales .mseed",
+            dir_ini,
+        )
+        if carpeta:
+            self.txt_dir_paquete.setText(carpeta)
+
+    def exportar_paquete_activo(self) -> bool:
+        return self.chk_exportar_paquete.isChecked()
+
+    def obtener_directorio_paquete(self) -> str:
+        return self.txt_dir_paquete.text().strip()
 
     def actualizar_estaciones(self):
         """Puebla la lista de estaciones según los filtros visuales."""
@@ -2385,6 +2435,8 @@ class Reporte_periodo(QMainWindow):
     def generar_reporte_pdf_estaciones(self):
         estaciones_sel = self.ventana_estaciones.obtener_estaciones_seleccionadas()
         umbral_pga = self.ventana_estaciones.obtener_umbral_aceleracion()
+        exportar_paquete = self.ventana_estaciones.exportar_paquete_activo()
+        dir_paquete = self.ventana_estaciones.obtener_directorio_paquete()
 
         if not estaciones_sel:
             QMessageBox.warning(
@@ -2402,6 +2454,15 @@ class Reporte_periodo(QMainWindow):
             )
             return
 
+        if exportar_paquete and not dir_paquete:
+            dir_paquete = QFileDialog.getExistingDirectory(
+                self.ventana_estaciones,
+                "Seleccionar directorio independiente para reporte y señales .mseed",
+                os.path.expanduser("~"),
+            )
+            if not dir_paquete:
+                return
+
         # Cerrar el diálogo modal
         self.ventana_estaciones.close()
         self.estaciones_seleccionadas = estaciones_sel
@@ -2414,18 +2475,25 @@ class Reporte_periodo(QMainWindow):
         else:
             nombre_periodo = self.periodo_reporte[:10].strip()
 
-        from subprogramas.respaldo_base_datos import solicitar_destino_externo_si_liviana
-        dir_externo_esp = solicitar_destino_externo_si_liviana(
-            self,
-            self.directorio_trabajo,
-            "Base de Datos Liviana — Seleccione carpeta externa para el reporte por estaciones",
-        )
-        if dir_externo_esp == "":
-            return
+        dir_mseed_salida = None
+        if exportar_paquete:
+            dir_salida = os.path.join(dir_paquete, "reporte")
+            dir_mseed_salida = os.path.join(dir_paquete, "mseed")
+            os.makedirs(dir_salida, exist_ok=True)
+            os.makedirs(dir_mseed_salida, exist_ok=True)
+        else:
+            from subprogramas.respaldo_base_datos import solicitar_destino_externo_si_liviana
+            dir_externo_esp = solicitar_destino_externo_si_liviana(
+                self,
+                self.directorio_trabajo,
+                "Base de Datos Liviana — Seleccione carpeta externa para el reporte por estaciones",
+            )
+            if dir_externo_esp == "":
+                return
 
-        base_rep = str(dir_externo_esp if dir_externo_esp else self.directorio_reporte).rstrip("/\\")
-        dir_salida = os.path.join(base_rep, "reportes_especiales")
-        os.makedirs(dir_salida, exist_ok=True)
+            base_rep = str(dir_externo_esp if dir_externo_esp else self.directorio_reporte).rstrip("/\\")
+            dir_salida = os.path.join(base_rep, "reportes_especiales")
+            os.makedirs(dir_salida, exist_ok=True)
 
         nombre_pdf = f"Reporte_{tipo_ev}_{n_est}estaciones_{nombre_periodo}.pdf"
         ruta_pdf_completa = os.path.join(dir_salida, nombre_pdf)
@@ -2480,17 +2548,37 @@ class Reporte_periodo(QMainWindow):
                 umbral_pga_min=umbral_pga,
                 eventos=eventos_acumulados,
                 etapa_callback=callback_etapa,
+                directorio_mseed_salida=dir_mseed_salida,
             )
             dlg_prog.close()
 
             if resultado.get('exito'):
                 ruta_csv_acel = resultado.get('ruta_csv_aceleraciones')
                 msg_csv = f"\n  • CSV Aceleraciones: {os.path.basename(ruta_csv_acel)}" if ruta_csv_acel else ""
+                n_ms_cop = resultado.get('total_mseed_copiados', 0)
+                n_ms_fal = resultado.get('total_mseed_faltantes', 0)
+                ruta_man = resultado.get('ruta_manifiesto_mseed')
+                msg_paq = ""
+                txt_paq_pop = ""
+                if exportar_paquete:
+                    msg_paq = (
+                        f"\n  • Señales .mseed copiadas: {n_ms_cop} (faltantes: {n_ms_fal})"
+                        f"\n  • Carpeta .mseed: {dir_mseed_salida}"
+                    )
+                    if ruta_man:
+                        msg_paq += f"\n  • Manifiesto: {os.path.basename(ruta_man)}"
+                    txt_paq_pop = (
+                        f"Paquete independiente creado en:\n{dir_paquete}\n"
+                        f"• Señales .mseed copiadas: {n_ms_cop}"
+                        + (f" (faltantes: {n_ms_fal})" if n_ms_fal else "")
+                        + "\n\n"
+                    )
                 self._registrar_bitacora(
                     f"✓ REPORTE PDF GENERADO EXITOSAMENTE:\n"
                     f"  • Total sismos incluidos: {resultado.get('total_eventos', 0)}\n"
                     f"  • Archivo: {ruta_pdf_completa}"
                     f"{msg_csv}"
+                    f"{msg_paq}"
                 )
                 txt_csv_pop = f"También se generó el resumen de aceleraciones:\n{os.path.basename(ruta_csv_acel)}\n\n" if ruta_csv_acel else ""
                 resp = QMessageBox.question(
@@ -2498,6 +2586,7 @@ class Reporte_periodo(QMainWindow):
                     "Reporte PDF Generado",
                     f"El reporte PDF ha sido generado exitosamente con {resultado.get('total_eventos', 0)} sismos.\n\n"
                     f"{txt_csv_pop}"
+                    f"{txt_paq_pop}"
                     f"¿Desea abrir el archivo PDF ahora mismo?",
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.Yes

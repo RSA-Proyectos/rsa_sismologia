@@ -278,15 +278,21 @@ def impresion_reporte_sismo(lienzo_archivo, evento_generar, canales, trCanal,ban
         intentos=lectura_archivo(archivo_procesamiento)
         bandera_color=0
         for intento in intentos:
-            if intento[2] in ('Inicio','Fallido','Prof.(km)'):
+            if not intento or len(intento) < 6:
+                continue
+            if str(intento[2]).strip() in ('Inicio', 'Final', 'Fallido', 'Prof.(km)', ''):
+                continue
+            try:
+                lat_intento = float(str(intento[4]).strip().replace(',', '.'))
+                lon_intento = float(str(intento[5]).strip().replace(',', '.'))
+            except (ValueError, TypeError):
                 continue
             if bandera_color==0:
                 lienzo.setStrokeColor(colors.blue); radio=4; bandera_color=1
             else:
                 lienzo.setStrokeColor(colors.black); radio=2
-            latitud=float(intento[4]); longitud=float(intento[5])
-            cx=ancho*(longitud-longitud_min)/(longitud_max-longitud_min)+xpos
-            cy=alto*(latitud-latitud_min)/(latitud_max-latitud_min)+ypos
+            cx=ancho*(lon_intento-longitud_min)/(longitud_max-longitud_min)+xpos
+            cy=alto*(lat_intento-latitud_min)/(latitud_max-latitud_min)+ypos
             lienzo.circle(cx,cy,radio)
     
 

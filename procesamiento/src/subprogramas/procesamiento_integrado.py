@@ -524,7 +524,7 @@ class Procesar_evento(QWidget):
         # Botones
         if hasattr(self.ui, 'Lbl_submensajes'):
             self.ui.Lbl_submensajes.setWordWrap(True)
-            self.ui.Lbl_submensajes.setAlignment(Qt.AlignJustify | Qt.AlignTop)
+            self.ui.Lbl_submensajes.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
         self.ui.Btn_eventos.clicked.connect(self.guardar_evento)
         self.ui.Btn_Salir.clicked.connect(self.Salir_)
@@ -1535,10 +1535,24 @@ class Procesar_evento(QWidget):
             indice_hora = 2
 
         horario = ["00:00 - 12:00", "12:00 - 18:00", "18:00 - 24:00"]
+        horario_ev = horario[indice_hora]
         self.responsable_evento = self.responsables[indice_hora+1][0]
         self.ui.Cmb_bx_tipo_evento.setCurrentText(self.evento_procesar[2])
         self.ui.txt_responsables.setText(self.responsable_evento)
-        self.ui.txt_horario.setText(horario[indice_hora])
+        sesion_hor = str(self.horario or "").strip()
+        if sesion_hor and sesion_hor != "Todo el día" and horario_ev != sesion_hor:
+            self.ui.txt_horario.setText(f"{horario_ev} (Sesión: {sesion_hor})")
+            self.ui.txt_horario.setStyleSheet(
+                "background-color: #FEF3C7; color: #92400E; font-weight: bold;"
+            )
+            self.ui.txt_horario.setToolTip(
+                f"Este evento pertenece a '{horario_ev}', pero tu sesión activa está en '{sesion_hor}'. "
+                f"Al pulsar Salir se generará el PDF del turno '{sesion_hor}'."
+            )
+        else:
+            self.ui.txt_horario.setText(horario_ev)
+            self.ui.txt_horario.setStyleSheet("")
+            self.ui.txt_horario.setToolTip(f"Turno del evento y de la sesión activa: {horario_ev}")
 
         # Estaciones y filtros asociados al evento
         self.estaciones_eventos = []

@@ -1688,6 +1688,7 @@ def imprimir_reporte_especial_estaciones(
     umbral_pga_min: float = 0.0,
     eventos: list = None,
     etapa_callback=None,
+    directorio_mseed_salida: str = None,
 ) -> dict:
     """
     Genera un informe completo en PDF (ReportLab) enfocado en las estaciones seleccionadas
@@ -2416,11 +2417,77 @@ def imprimir_reporte_especial_estaciones(
         except Exception as e_csv:
             print(f"Error escribiendo CSV de aceleraciones: {e_csv}")
 
+    # Extracción opcional de señales .mseed filtradas a un directorio independiente (AAAA/AAAA_MM/AAAA_MM_DD)
+    total_mseed_copiados = 0
+    total_mseed_faltantes = 0
+    ruta_manifiesto = None
+    if directorio_mseed_salida:
+        import shutil
+
+        os.makedirs(directorio_mseed_salida, exist_ok=True)
+        filas_manifiesto = [
+            ['evento_sis', 'fecha_utc', 'estacion', 'sensor', 'archivo_mseed', 'ruta_relativa_mseed', 'estado']
+        ]
+        copiados_unicos = set()
+
+        for idx_ev_m, ev in enumerate(eventos_calificados, start=1):
+            sis_id = ev['sis_id']
+            sis_norm = _normalizar_base_sis(sis_id)
+            anio = sis_norm[:4] if len(sis_norm) >= 8 else '0000'
+            mes = sis_norm[4:6] if len(sis_norm) >= 8 else '00'
+            dia = sis_norm[6:8] if len(sis_norm) >= 8 else '00'
+            fecha_utc = f"{anio}-{mes}-{dia}"
+            subruta_rel = os.path.join(anio, f"{anio}_{mes}", f"{anio}_{mes}_{dia}")
+            dir_dia_dest = os.path.join(directorio_mseed_salida, subruta_rel)
+
+            if etapa_callback:
+                etapa_callback(
+                    4, 4,
+                    "Etapa 4/4: Copiando señales .mseed seleccionadas...",
+                    idx_ev_m, len(eventos_calificados),
+                    sis_id,
+                )
+
+            for idx_est in ev['estaciones_registro']:
+                cod_est = codigos_est[idx_est] if idx_est < len(codigos_est) else str(idx_est)
+                sensor_est = tipo_canal[idx_est] if idx_est < len(tipo_canal) else ''
+                ruta_ms = _resolver_ruta_mseed_estacion(ev['directorios'], sis_id, idx_est)
+                if ruta_ms and os.path.isfile(ruta_ms):
+                    nombre_ms = os.path.basename(ruta_ms)
+                    rel_ms = os.path.join('mseed', subruta_rel, nombre_ms)
+                    clave_cop = (subruta_rel, nombre_ms)
+                    if clave_cop not in copiados_unicos:
+                        os.makedirs(dir_dia_dest, exist_ok=True)
+                        shutil.copy2(ruta_ms, os.path.join(dir_dia_dest, nombre_ms))
+                        copiados_unicos.add(clave_cop)
+                        total_mseed_copiados += 1
+                    filas_manifiesto.append([sis_id, fecha_utc, cod_est, sensor_est, nombre_ms, rel_ms, 'COPIADO'])
+                else:
+                    total_mseed_faltantes += 1
+                    filas_manifiesto.append([sis_id, fecha_utc, cod_est, sensor_est, '', '', 'NO_ENCONTRADO'])
+
+        try:
+            dir_raiz_paq = os.path.dirname(os.path.abspath(directorio_mseed_salida))
+            ruta_manifiesto = os.path.join(dir_raiz_paq, 'manifiesto_extraccion.csv')
+            tmp_man = os.path.join(dir_raiz_paq, '.manifiesto_extraccion.csv.tmp')
+            with open(tmp_man, 'w', newline='', encoding='utf-8') as f_man:
+                escritor_m = csv.writer(f_man, delimiter=';')
+                for fm in filas_manifiesto:
+                    escritor_m.writerow(fm)
+            os.replace(tmp_man, ruta_manifiesto)
+        except Exception as e_man:
+            print(f"Error escribiendo manifiesto_extraccion.csv: {e_man}")
+            ruta_manifiesto = None
+
     return {
         'exito': True,
         'archivo_pdf': archivo_pdf,
         'total_eventos': total_ev,
         'ruta_csv_aceleraciones': csv_generado,
+        'total_mseed_copiados': total_mseed_copiados,
+        'total_mseed_faltantes': total_mseed_faltantes,
+        'ruta_manifiesto_mseed': ruta_manifiesto,
+        'directorio_mseed_salida': directorio_mseed_salida,
         'mensaje': f"Reporte PDF por estaciones generado exitosamente ({total_ev} eventos incluidos)."
     }
 
