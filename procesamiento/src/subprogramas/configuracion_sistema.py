@@ -610,15 +610,15 @@ class Configurar_estaciones(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -750,6 +750,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -1114,19 +1121,65 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():
@@ -1289,15 +1342,15 @@ class Configurar_analogicas(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -1429,6 +1482,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -1793,19 +1853,65 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():
@@ -2000,15 +2106,15 @@ class Configurar_digitales(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -2140,6 +2246,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -2504,19 +2617,65 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():
@@ -2739,15 +2898,15 @@ class Configurar_responsables(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -2879,6 +3038,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -3243,19 +3409,65 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():
@@ -3773,15 +3985,15 @@ class Configurar_mapas(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -3913,6 +4125,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -4277,19 +4496,65 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():
@@ -4629,15 +4894,15 @@ class Configurar_estructura_dia(QWidget):
 # 7. RESPALDO Y RESTAURACIÓN DEL PROGRAMA (ZIP - SOLO PC ADMINISTRADOR)
 # ==============================================================================
 
-CARPETAS_RESPALDO_PROGRAMA = ("datos", "modulos externos", "src", "iconos")
+CARPETAS_RESPALDO_PROGRAMA = ("modulos externos", "src", "iconos")
 CARPETAS_EXCLUIDAS_RESPALDO = {"__pycache__", "vw backup"}
 EXTENSIONES_EXCLUIDAS_RESPALDO = {".vwx", ".vwxw", ".vwt", ".mcd", ".pyc", ".pyo"}
 
 
 def recolectar_archivos_respaldo(raiz_origen: str):
     """
-    Recorre `datos/`, `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
-    (con búsqueda de contingencia en la raíz padre para datos e iconos si raiz_origen es procesamiento/)
+    Recorre `modulos externos/`, `src/` e `iconos/` dentro de `raiz_origen`
+    (SIN incluir `datos/`, que se gestiona en su propio utilitario de respaldo total)
     excluyendo carpetas de caché (`__pycache__`), respaldos Vectorworks (`VW Backup`)
     y extensiones excluidas (`.vwx`, `.vwxw`, `.vwt`, `.mcd`, `.pyc`, `.pyo`).
 
@@ -4769,6 +5034,13 @@ class HiloRestaurarZip(QThread):
                     nombre_rel = info.filename.replace("\\", "/").lstrip("/")
                     partes = nombre_rel.split("/")
                     carpeta_raiz_zip = partes[0]
+
+                    # Nunca tocar datos/ desde la actualización de scripts (se gestiona en su propio utilitario)
+                    if carpeta_raiz_zip.lower() == "datos":
+                        omitidos += 1
+                        pct = int((idx * 100) / total)
+                        self.progreso.emit(pct, f"Omitido (datos/ excluido de scripts): {nombre_rel}")
+                        continue
 
                     # Si es iconos y se restaura dentro de procesamiento/, ubicar en el padre
                     if carpeta_raiz_zip == "iconos" and os.path.basename(raiz_dest).lower() == "procesamiento":
@@ -5133,19 +5405,533 @@ class Restaurar_programa(QWidget):
         if ok:
             self.barra_progreso.setValue(100)
             self.lbl_estado_op.setText(mensaje)
+            nuevos = int(stats.get('nuevos', 0) or 0)
+            actualizados = int(stats.get('actualizados', 0) or 0)
             resumen = (
                 f"✓ {mensaje}\n"
                 f"• Total en ZIP: {stats.get('total', 0)}\n"
-                f"• Archivos nuevos copiados: {stats.get('nuevos', 0)}\n"
-                f"• Archivos actualizados (más recientes): {stats.get('actualizados', 0)}\n"
+                f"• Archivos nuevos copiados: {nuevos}\n"
+                f"• Archivos actualizados (más recientes): {actualizados}\n"
                 f"• Archivos omitidos (iguales o más antiguos): {stats.get('omitidos', 0)}"
             )
             self.txt_bitacora.appendPlainText(resumen)
-            QMessageBox.information(self, "Actualización Completada", resumen)
+            if (nuevos + actualizados) > 0:
+                resp = QMessageBox.question(
+                    self,
+                    "Actualización Completada — Reinicio Requerido",
+                    f"{resumen}\n\n"
+                    "El programa se reiniciará automáticamente para cargar los archivos actualizados.\n"
+                    "¿Desea reiniciar ahora?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if resp == QMessageBox.Yes:
+                    self._reiniciar_aplicacion()
+            else:
+                QMessageBox.information(
+                    self,
+                    "Actualización Completada",
+                    f"{resumen}\n\nNo hubo archivos más recientes; no es necesario reiniciar.",
+                )
         else:
             self.lbl_estado_op.setText(mensaje)
             self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
             QMessageBox.critical(self, "Error en Actualización", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        """Relanza el script principal de la RSA y cierra limpiamente la instancia actual."""
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
+
+    def limpiar_estado(self):
+        if self._hilo_activo is not None and self._hilo_activo.isRunning():
+            self._hilo_activo.wait(2000)
+        self._hilo_activo = None
+
+    def closeEvent(self, event):
+        self.limpiar_estado()
+        self.cerrado.emit()
+        super().closeEvent(event)
+
+
+# ==============================================================================
+# 8. RESPALDO Y RECUPERACIÓN TOTAL DEL DIRECTORIO \datos\ (CUALQUIER PC)
+# ==============================================================================
+
+class HiloRespaldoDatosZip(QThread):
+    """
+    Hilo de trabajo para respaldar íntegramente el directorio `datos/`
+    (incluyendo GIS/, fasthypo/, imagenes/, mapas/, respaldos_config/ y todos
+    los archivos de configuración) en un archivo ZIP atómico.
+    """
+
+    progreso = pyqtSignal(int, str)
+    terminado = pyqtSignal(bool, str, dict)
+
+    def __init__(self, dir_datos_origen: str, ruta_zip_destino: str, parent=None):
+        super().__init__(parent)
+        self.dir_datos_origen = dir_datos_origen
+        self.ruta_zip_destino = ruta_zip_destino
+
+    def run(self):
+        ruta_tmp = self.ruta_zip_destino + ".tmp"
+        try:
+            origen_abs = os.path.abspath(self.dir_datos_origen)
+            if not os.path.isdir(origen_abs):
+                self.terminado.emit(
+                    False,
+                    f"No existe el directorio de datos origen:\n{origen_abs}",
+                    {},
+                )
+                return
+
+            archivos = []
+            for actual, subdirs, nombres in os.walk(origen_abs):
+                subdirs[:] = sorted(
+                    [d for d in subdirs if d.strip().lower() != "__pycache__"],
+                    key=str.lower,
+                )
+                for nom in sorted(nombres, key=str.lower):
+                    ruta_abs = os.path.join(actual, nom)
+                    rel = os.path.relpath(ruta_abs, origen_abs).replace("\\", "/")
+                    archivos.append((ruta_abs, f"datos/{rel}"))
+
+            total = len(archivos)
+            if total == 0:
+                self.terminado.emit(
+                    False,
+                    f"El directorio de datos está vacío:\n{origen_abs}",
+                    {"incluidos": 0},
+                )
+                return
+
+            os.makedirs(os.path.dirname(os.path.abspath(self.ruta_zip_destino)), exist_ok=True)
+            with zipfile.ZipFile(ruta_tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                for idx, (ruta_abs, arc_rel) in enumerate(archivos, start=1):
+                    zf.write(ruta_abs, arcname=arc_rel)
+                    pct = int((idx * 100) / total)
+                    self.progreso.emit(pct, arc_rel)
+
+            os.replace(ruta_tmp, self.ruta_zip_destino)
+            tam_mb = os.path.getsize(self.ruta_zip_destino) / (1024.0 * 1024.0)
+            self.terminado.emit(
+                True,
+                f"Respaldo total de \\datos\\ generado correctamente ({tam_mb:.2f} MB).",
+                {"incluidos": total, "tam_mb": tam_mb, "ruta_zip": self.ruta_zip_destino},
+            )
+        except Exception as exc:
+            try:
+                if os.path.exists(ruta_tmp):
+                    os.remove(ruta_tmp)
+            except Exception:
+                pass
+            self.terminado.emit(False, f"Error generando respaldo total de \\datos\\: {exc}", {})
+
+
+class HiloRecuperarDatosZip(QThread):
+    """
+    Hilo de trabajo para recuperar y sobrescribir íntegramente el directorio `datos/`
+    desde un respaldo ZIP (recuperación total sin omitir archivos por fecha).
+    """
+
+    progreso = pyqtSignal(int, str)
+    terminado = pyqtSignal(bool, str, dict)
+
+    def __init__(self, ruta_zip_origen: str, dir_datos_destino: str, parent=None):
+        super().__init__(parent)
+        self.ruta_zip_origen = ruta_zip_origen
+        self.dir_datos_destino = dir_datos_destino
+
+    def run(self):
+        try:
+            dest_raiz = os.path.abspath(self.dir_datos_destino)
+            os.makedirs(dest_raiz, exist_ok=True)
+
+            with zipfile.ZipFile(self.ruta_zip_origen, "r") as zf:
+                entradas = [info for info in zf.infolist() if not info.is_dir()]
+                if not entradas:
+                    self.terminado.emit(False, "El archivo ZIP seleccionado no contiene archivos.", {})
+                    return
+
+                # Si el ZIP contiene una carpeta 'datos/', extraer únicamente esa rama (también acepta ZIPs directos)
+                tiene_prefijo_datos = any(
+                    info.filename.replace("\\", "/").lstrip("/").lower().startswith("datos/")
+                    for info in entradas
+                )
+                entradas_validas = []
+                for info in entradas:
+                    norm = info.filename.replace("\\", "/").lstrip("/")
+                    if tiene_prefijo_datos:
+                        if not norm.lower().startswith("datos/"):
+                            continue
+                        rel_dest = norm[len("datos/"):]
+                    else:
+                        rel_dest = norm
+                    if rel_dest:
+                        entradas_validas.append((info, rel_dest))
+
+                total = len(entradas_validas)
+                if total == 0:
+                    self.terminado.emit(
+                        False,
+                        "El archivo ZIP no contiene archivos válidos de la carpeta \\datos\\.",
+                        {},
+                    )
+                    return
+
+                nuevos = 0
+                sobrescritos = 0
+                omitidos = 0
+                for idx, (info, rel_dest) in enumerate(entradas_validas, start=1):
+                    partes = [p for p in rel_dest.split("/") if p]
+                    dest_abs = os.path.abspath(os.path.join(dest_raiz, *partes))
+
+                    # Protección contra Zip Slip (nunca escribir fuera de dest_raiz)
+                    if os.path.commonpath([dest_raiz, dest_abs]) != dest_raiz:
+                        omitidos += 1
+                        continue
+
+                    existe_previo = os.path.isfile(dest_abs)
+                    os.makedirs(os.path.dirname(dest_abs), exist_ok=True)
+                    with zf.open(info, "r") as f_src, open(dest_abs, "wb") as f_dst:
+                        shutil.copyfileobj(f_src, f_dst)
+                    try:
+                        mtime_zip = datetime(*info.date_time).timestamp()
+                        os.utime(dest_abs, (mtime_zip, mtime_zip))
+                    except Exception:
+                        pass
+
+                    if existe_previo:
+                        sobrescritos += 1
+                    else:
+                        nuevos += 1
+                    pct = int((idx * 100) / total)
+                    self.progreso.emit(pct, f"Recuperado: {rel_dest}")
+
+            self.terminado.emit(
+                True,
+                "Recuperación total de \\datos\\ completada correctamente.",
+                {
+                    "total": total,
+                    "nuevos": nuevos,
+                    "sobrescritos": sobrescritos,
+                    "omitidos": omitidos,
+                    "destino": dest_raiz,
+                },
+            )
+        except Exception as exc:
+            self.terminado.emit(False, f"Error recuperando \\datos\\ desde ZIP: {exc}", {})
+
+
+class Respaldar_datos_procesamiento(QWidget):
+    """
+    Utilitario abierto en cualquier computadora del menú 'Configuración' para:
+      1) Generar un respaldo ZIP íntegro del directorio `procesamiento/datos/`.
+      2) Recuperar/sobrescribir íntegramente `procesamiento/datos/` desde un ZIP.
+    """
+
+    cerrado = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("RESPALDO Y RECUPERACIÓN TOTAL DE DATOS (\\datos\\) - RSA")
+        self.setStyleSheet(ESTILO_PANEL_CONFIG)
+        self.dir_datos_defecto = os.path.abspath(ruta_datos)
+        self.raiz_proyecto = os.path.abspath(ruta_proyecto)
+        self._hilo_activo = None
+
+        layout_raiz = QVBoxLayout(self)
+        layout_raiz.setContentsMargins(12, 10, 12, 10)
+        layout_raiz.setSpacing(10)
+
+        lbl_intro = QLabel(
+            "<b>Respaldo y Recuperación Total del directorio <code>\\datos\\</code> (disponible en cualquier equipo):</b> "
+            "incluye íntegramente <code>estaciones.csv</code>, <code>mapas.csv</code>, <code>responsables.csv</code>, "
+            "<code>Mag2000.txt</code>, <code>GIS/</code>, <code>fasthypo/</code>, <code>imagenes/</code>, "
+            "<code>mapas/</code>, logos y configuraciones estructurales.",
+            self,
+        )
+        lbl_intro.setWordWrap(True)
+        lbl_intro.setStyleSheet(
+            "background-color: #eff6ff; border: 1px solid #93c5fd; border-radius: 4px; padding: 7px; color: #1e3a8a;"
+        )
+        layout_raiz.addWidget(lbl_intro)
+
+        self.tabs_datos = QTabWidget(self)
+
+        # --- Pestaña 1: Respaldo Total ---
+        tab_resp = QWidget(self)
+        v_resp = QVBoxLayout(tab_resp)
+        grp_r = QGroupBox("1. RESPALDO TOTAL DE \\datos\\ HACIA ARCHIVO .ZIP", tab_resp)
+        grid_r = QGridLayout(grp_r)
+
+        self.edt_datos_origen = QLineEdit(self.dir_datos_defecto, grp_r)
+        self.btn_exam_datos_origen = QPushButton("Carpeta \\datos\\...", grp_r)
+        self.btn_exam_datos_origen.clicked.connect(self._seleccionar_origen_datos)
+
+        nombre_zip_def = f"respaldo_datos_rsa_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+        ruta_zip_def = os.path.join(self.raiz_proyecto, nombre_zip_def)
+        self.edt_zip_salida = QLineEdit(ruta_zip_def, grp_r)
+        self.btn_exam_zip_salida = QPushButton("Guardar ZIP como...", grp_r)
+        self.btn_exam_zip_salida.clicked.connect(self._seleccionar_zip_salida)
+
+        self.btn_generar_respaldo = QPushButton("Generar Respaldo Total de \\datos\\ (ZIP)", grp_r)
+        self.btn_generar_respaldo.setObjectName("btn_primario")
+        self.btn_generar_respaldo.setMinimumHeight(34)
+        self.btn_generar_respaldo.clicked.connect(self._ejecutar_respaldo_datos)
+
+        grid_r.addWidget(QLabel("Directorio \\datos\\ origen:"), 0, 0)
+        grid_r.addWidget(self.edt_datos_origen, 0, 1)
+        grid_r.addWidget(self.btn_exam_datos_origen, 0, 2)
+        grid_r.addWidget(QLabel("Archivo ZIP destino:"), 1, 0)
+        grid_r.addWidget(self.edt_zip_salida, 1, 1)
+        grid_r.addWidget(self.btn_exam_zip_salida, 1, 2)
+        grid_r.addWidget(self.btn_generar_respaldo, 2, 0, 1, 3)
+        v_resp.addWidget(grp_r)
+        v_resp.addStretch()
+        self.tabs_datos.addTab(tab_resp, "Respaldar \\datos\\ (ZIP)")
+
+        # --- Pestaña 2: Recuperación Total ---
+        tab_rec = QWidget(self)
+        v_rec = QVBoxLayout(tab_rec)
+        grp_c = QGroupBox("2. RECUPERACIÓN TOTAL DE \\datos\\ DESDE ARCHIVO .ZIP", tab_rec)
+        grid_c = QGridLayout(grp_c)
+
+        self.edt_zip_recuperar = QLineEdit("", grp_c)
+        self.edt_zip_recuperar.setPlaceholderText("Seleccione el archivo .zip de respaldo de \\datos\\...")
+        self.btn_exam_zip_rec = QPushButton("Examinar ZIP...", grp_c)
+        self.btn_exam_zip_rec.clicked.connect(self._seleccionar_zip_recuperar)
+
+        self.edt_datos_destino = QLineEdit(self.dir_datos_defecto, grp_c)
+        self.btn_exam_datos_dest = QPushButton("Carpeta \\datos\\...", grp_c)
+        self.btn_exam_datos_dest.clicked.connect(self._seleccionar_destino_datos)
+
+        lbl_adv_rec = QLabel(
+            "Nota: La recuperación copia y sobrescribe íntegramente todos los archivos incluidos en el ZIP "
+            "dentro del directorio \\datos\\ destino (incluyendo GIS/, mapas y CSVs), sin omitir por fecha.",
+            grp_c,
+        )
+        lbl_adv_rec.setWordWrap(True)
+        lbl_adv_rec.setStyleSheet("color: #475569; font-size: 11px;")
+
+        self.btn_ejecutar_recuperacion = QPushButton("Recuperar \\datos\\ Íntegramente desde ZIP", grp_c)
+        self.btn_ejecutar_recuperacion.setObjectName("btn_primario")
+        self.btn_ejecutar_recuperacion.setMinimumHeight(34)
+        self.btn_ejecutar_recuperacion.clicked.connect(self._ejecutar_recuperacion_datos)
+
+        grid_c.addWidget(QLabel("Archivo ZIP respaldo:"), 0, 0)
+        grid_c.addWidget(self.edt_zip_recuperar, 0, 1)
+        grid_c.addWidget(self.btn_exam_zip_rec, 0, 2)
+        grid_c.addWidget(QLabel("Directorio \\datos\\ destino:"), 1, 0)
+        grid_c.addWidget(self.edt_datos_destino, 1, 1)
+        grid_c.addWidget(self.btn_exam_datos_dest, 1, 2)
+        grid_c.addWidget(lbl_adv_rec, 2, 0, 1, 3)
+        grid_c.addWidget(self.btn_ejecutar_recuperacion, 3, 0, 1, 3)
+        v_rec.addWidget(grp_c)
+        v_rec.addStretch()
+        self.tabs_datos.addTab(tab_rec, "Recuperar \\datos\\ (ZIP)")
+
+        layout_raiz.addWidget(self.tabs_datos)
+
+        # Barra de progreso y bitácora compartida
+        self.barra_progreso = QProgressBar(self)
+        self.barra_progreso.setValue(0)
+        self.lbl_estado_op = QLabel("Listo.", self)
+        self.txt_bitacora = QPlainTextEdit(self)
+        self.txt_bitacora.setReadOnly(True)
+        self.txt_bitacora.setFont(QFont("Consolas", 9))
+
+        layout_raiz.addWidget(self.barra_progreso)
+        layout_raiz.addWidget(self.lbl_estado_op)
+        layout_raiz.addWidget(self.txt_bitacora, 1)
+
+        h_pie = QHBoxLayout()
+        h_pie.addStretch()
+        self.btn_salir = QPushButton("Salir", self)
+        self.btn_salir.setObjectName("btn_salir")
+        self.btn_salir.clicked.connect(self.close)
+        h_pie.addWidget(self.btn_salir)
+        layout_raiz.addLayout(h_pie)
+
+    def _establecer_controles_activos(self, habilitado: bool):
+        for w in (
+            self.tabs_datos,
+            self.btn_generar_respaldo,
+            self.btn_ejecutar_recuperacion,
+            self.btn_salir,
+        ):
+            w.setEnabled(habilitado)
+
+    def _seleccionar_origen_datos(self):
+        carpeta = QFileDialog.getExistingDirectory(self, "Seleccionar directorio \\datos\\ origen", self.edt_datos_origen.text().strip() or self.dir_datos_defecto)
+        if carpeta:
+            self.edt_datos_origen.setText(carpeta)
+
+    def _seleccionar_zip_salida(self):
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar respaldo total de \\datos\\", self.edt_zip_salida.text().strip() or self.raiz_proyecto, "Archivos ZIP (*.zip)")
+        if ruta:
+            if not ruta.lower().endswith(".zip"):
+                ruta += ".zip"
+            self.edt_zip_salida.setText(ruta)
+
+    def _seleccionar_zip_recuperar(self):
+        ruta, _ = QFileDialog.getOpenFileName(self, "Seleccionar respaldo ZIP de \\datos\\", self.raiz_proyecto, "Archivos ZIP (*.zip)")
+        if ruta:
+            self.edt_zip_recuperar.setText(ruta)
+
+    def _seleccionar_destino_datos(self):
+        carpeta = QFileDialog.getExistingDirectory(self, "Seleccionar directorio \\datos\\ destino", self.edt_datos_destino.text().strip() or self.dir_datos_defecto)
+        if carpeta:
+            self.edt_datos_destino.setText(carpeta)
+
+    def _ejecutar_respaldo_datos(self):
+        origen = self.edt_datos_origen.text().strip()
+        zip_dest = self.edt_zip_salida.text().strip()
+        if not origen or not os.path.isdir(origen):
+            QMessageBox.warning(self, "Validación", "Seleccione un directorio \\datos\\ origen válido.")
+            return
+        if not zip_dest:
+            QMessageBox.warning(self, "Validación", "Indique la ruta del archivo ZIP destino.")
+            return
+
+        self.txt_bitacora.clear()
+        self.barra_progreso.setValue(0)
+        self.lbl_estado_op.setText("Comprimiendo íntegramente \\datos\\...")
+        self._establecer_controles_activos(False)
+
+        self._hilo_activo = HiloRespaldoDatosZip(origen, zip_dest, self)
+        self._hilo_activo.progreso.connect(self._al_avanzar)
+        self._hilo_activo.terminado.connect(self._al_terminar_respaldo)
+        self._hilo_activo.start()
+
+    def _ejecutar_recuperacion_datos(self):
+        zip_src = self.edt_zip_recuperar.text().strip()
+        dest = self.edt_datos_destino.text().strip()
+        if not zip_src or not os.path.isfile(zip_src):
+            QMessageBox.warning(self, "Validación", "Seleccione un archivo .zip válido.")
+            return
+        if not dest:
+            QMessageBox.warning(self, "Validación", "Indique el directorio \\datos\\ destino.")
+            return
+
+        resp = QMessageBox.question(
+            self,
+            "Confirmar Recuperación Total de \\datos\\",
+            f"Se restaurarán y sobrescribirán íntegramente los archivos de \\datos\\ desde:\n{zip_src}\n\n"
+            f"Hacia:\n{dest}\n\n¿Desea continuar?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if resp != QMessageBox.Yes:
+            return
+
+        self.txt_bitacora.clear()
+        self.barra_progreso.setValue(0)
+        self.lbl_estado_op.setText("Recuperando íntegramente \\datos\\...")
+        self._establecer_controles_activos(False)
+
+        self._hilo_activo = HiloRecuperarDatosZip(zip_src, dest, self)
+        self._hilo_activo.progreso.connect(self._al_avanzar)
+        self._hilo_activo.terminado.connect(self._al_terminar_recuperacion)
+        self._hilo_activo.start()
+
+    def _al_avanzar(self, pct: int, detalle: str):
+        self.barra_progreso.setValue(pct)
+        self.lbl_estado_op.setText(detalle)
+
+    def _al_terminar_respaldo(self, ok: bool, mensaje: str, stats: dict):
+        self._establecer_controles_activos(True)
+        if ok:
+            self.barra_progreso.setValue(100)
+            self.lbl_estado_op.setText(mensaje)
+            resumen = (
+                f"✓ {mensaje}\n"
+                f"• Archivos respaldados: {stats.get('incluidos', 0)}\n"
+                f"• Archivo ZIP: {stats.get('ruta_zip', '')}"
+            )
+            self.txt_bitacora.appendPlainText(resumen)
+            QMessageBox.information(self, "Respaldo de \\datos\\ Completado", resumen)
+        else:
+            self.lbl_estado_op.setText(mensaje)
+            self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
+            QMessageBox.critical(self, "Error en Respaldo de \\datos\\", mensaje)
+
+    def _al_terminar_recuperacion(self, ok: bool, mensaje: str, stats: dict):
+        self._establecer_controles_activos(True)
+        if ok:
+            self.barra_progreso.setValue(100)
+            self.lbl_estado_op.setText(mensaje)
+            resumen = (
+                f"✓ {mensaje}\n"
+                f"• Total archivos recuperados: {stats.get('total', 0)}\n"
+                f"• Nuevos: {stats.get('nuevos', 0)}\n"
+                f"• Sobrescritos: {stats.get('sobrescritos', 0)}\n"
+                f"• Destino: {stats.get('destino', '')}"
+            )
+            self.txt_bitacora.appendPlainText(resumen)
+            resp = QMessageBox.question(
+                self,
+                "Recuperación de \\datos\\ Completada — Reinicio Recomendado",
+                f"{resumen}\n\n"
+                "Se recomienda reiniciar el programa para recargar los datos y capas GIS restaurados.\n"
+                "¿Desea reiniciar ahora?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if resp == QMessageBox.Yes:
+                self._reiniciar_aplicacion()
+        else:
+            self.lbl_estado_op.setText(mensaje)
+            self.txt_bitacora.appendPlainText(f"✗ {mensaje}")
+            QMessageBox.critical(self, "Error en Recuperación de \\datos\\", mensaje)
+
+    def _reiniciar_aplicacion(self):
+        import subprocess
+        from PyQt5.QtWidgets import QApplication
+
+        self.limpiar_estado()
+        try:
+            script_actual = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+            if not script_actual or not os.path.isfile(script_actual):
+                script_actual = os.path.abspath(os.path.join(self.raiz_proyecto, "src", "programa_integrado.py"))
+            args_extra = sys.argv[1:] if len(sys.argv) > 1 else []
+            subprocess.Popen(
+                [sys.executable, script_actual, *args_extra],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Reinicio manual requerido",
+                f"No se pudo reiniciar automáticamente el programa:\n{exc}\n\n"
+                "Por favor, cierre y vuelva a abrir la aplicación manualmente.",
+            )
 
     def limpiar_estado(self):
         if self._hilo_activo is not None and self._hilo_activo.isRunning():

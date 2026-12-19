@@ -1332,7 +1332,7 @@ class Procesar_evento(QWidget):
 
         except Exception as e:
             print("Error al redibujar mapa:", e)
-            self.mostrar_submensaje("Error al dibujar mapa.")
+            self.mostrar_submensaje(f"Error al dibujar mapa: {e}")
 
     def limpiar_estado(self):
         """

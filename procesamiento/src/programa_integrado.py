@@ -44,6 +44,7 @@ from subprogramas.reporte_diario import Reporte_diario
 from subprogramas.estado_estaciones import EstadoEstaciones
 from subprogramas.reporte_acumulado import Reporte_periodo
 from subprogramas.reporte_enjambre import Reporte_enjambre
+from subprogramas.informe_estructural import Informe_estructural
 from subprogramas.inicio import Inicio_proceso
 from subprogramas.otras_redes import Otras_redes
 from subprogramas.reconstruccion_eventos import Reconstruccion_eventos
@@ -57,6 +58,7 @@ from subprogramas.configuracion_sistema import (
     Configurar_estructura_dia,
     Respaldar_programa,
     Restaurar_programa,
+    Respaldar_datos_procesamiento,
 )
 from subprogramas.calibrar_magnitud_md import Calibrar_magnitud_md
 from subprogramas.acel_rsa import Ingresar_evt
@@ -401,15 +403,19 @@ class VentanaPrincipal(QMainWindow):
 
         self.menu_configuracion.addSeparator()
 
-        self.accion_respaldo_programa = QAction('Respaldo del programa (ZIP)', self)
+        self.accion_respaldo_programa = QAction('Respaldo de scripts del programa (ZIP — sin \\datos\\)', self)
         self.accion_respaldo_programa.triggered.connect(self.respaldar_programa)
         es_pc_admin, _, _ = verificar_permiso_respaldo_pc()
         self.accion_respaldo_programa.setEnabled(es_pc_admin)
         self.menu_configuracion.addAction(self.accion_respaldo_programa)
 
-        self.accion_restaurar_programa = QAction('Actualizar / Recuperar desde respaldo (ZIP)', self)
+        self.accion_restaurar_programa = QAction('Actualizar scripts desde respaldo (ZIP — sin \\datos\\)', self)
         self.accion_restaurar_programa.triggered.connect(self.restaurar_programa)
         self.menu_configuracion.addAction(self.accion_restaurar_programa)
+
+        self.accion_respaldo_datos_proc = QAction('Respaldo / Recuperación total de datos (\\datos\\ — ZIP)', self)
+        self.accion_respaldo_datos_proc.triggered.connect(self.respaldar_datos_procesamiento)
+        self.menu_configuracion.addAction(self.accion_respaldo_datos_proc)
 
         self.menu_configuracion.addSeparator()
 
@@ -458,6 +464,12 @@ class VentanaPrincipal(QMainWindow):
         self.accion_reporte_enjambre = QAction('Reporte enjambre', self)
         self.accion_reporte_enjambre.triggered.connect(self.reporte_enjambre)
         self.menu_informes.addAction(self.accion_reporte_enjambre)
+
+        self.menu_informes.addSeparator()
+
+        self.accion_informe_estructural = QAction('Análisis dinámico estructural (SHM / Presas)', self)
+        self.accion_informe_estructural.triggered.connect(self.informe_estructural)
+        self.menu_informes.addAction(self.accion_informe_estructural)
 
         ##########################################################################################
         #  Menú cuatro: Procesamiento
@@ -699,11 +711,21 @@ class VentanaPrincipal(QMainWindow):
         )
 
     def restaurar_programa(self):
-        """Actualización o recuperación incremental desde respaldo ZIP (cualquier PC)"""
+        """Actualización o recuperación incremental de scripts desde respaldo ZIP (sin \\datos\\, cualquier PC)"""
         widget_cfg = Restaurar_programa(self)
         self.cargar_widget_menu(
             widget_cfg,
-            'PROCESAMIENTO INTEGRADO - ACTUALIZAR / RECUPERAR DESDE RESPALDO (ZIP)',
+            'PROCESAMIENTO INTEGRADO - ACTUALIZAR SCRIPTS DESDE RESPALDO (ZIP)',
+            False,
+            requiere_inicializacion=False,
+        )
+
+    def respaldar_datos_procesamiento(self):
+        """Respaldo y recuperación total del directorio \\datos\\ en ZIP (cualquier PC)"""
+        widget_cfg = Respaldar_datos_procesamiento(self)
+        self.cargar_widget_menu(
+            widget_cfg,
+            'PROCESAMIENTO INTEGRADO - RESPALDO / RECUPERACIÓN TOTAL DE DATOS (\\datos\\)',
             False,
             requiere_inicializacion=False,
         )
@@ -814,6 +836,20 @@ class VentanaPrincipal(QMainWindow):
         self.cargar_widget_menu(
             widget_enjambre,
             'PROCESAMIENTO INTEGRADO - INFORME DE ENJAMBRES SÍSMICOS',
+            True
+        )
+
+    def informe_estructural(self):
+        """Cargar subsección de Análisis Dinámico Estructural (SHM / Insumos SAP2000)"""
+        widget_estructural = Informe_estructural(
+            self.archivo,
+            self.directorio_trabajo,
+            self.responsable,
+            self.periodo
+        )
+        self.cargar_widget_menu(
+            widget_estructural,
+            'PROCESAMIENTO INTEGRADO - ANÁLISIS DINÁMICO ESTRUCTURAL (SHM / SAP2000)',
             True
         )
 
@@ -1186,6 +1222,7 @@ class VentanaPrincipal(QMainWindow):
             self.menu_configuracion.setEnabled(False)
             self.accion_respaldo_programa.setEnabled(False)
             self.accion_restaurar_programa.setEnabled(False)
+            self.accion_respaldo_datos_proc.setEnabled(False)
             # Inhibir cierre desde la X de la ventana mientras hay un subprograma activo
             self._establecer_cierre_ventana_habilitado(False)
         else:
@@ -1194,6 +1231,7 @@ class VentanaPrincipal(QMainWindow):
             es_pc_admin, _, _ = verificar_permiso_respaldo_pc()
             self.accion_respaldo_programa.setEnabled((not self.datos_inicializados) and es_pc_admin)
             self.accion_restaurar_programa.setEnabled(not self.datos_inicializados)
+            self.accion_respaldo_datos_proc.setEnabled(not self.datos_inicializados)
             self.accion_inicializar_dia.setVisible(True)
             self.accion_salir.setVisible(True)
             self._establecer_cierre_ventana_habilitado(True)

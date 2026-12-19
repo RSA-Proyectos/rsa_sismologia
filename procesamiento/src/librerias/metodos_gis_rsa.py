@@ -2,16 +2,21 @@ import sys
 import os
 from pathlib import Path
 def extraer_hasta_directorio(ruta_completa, nombre_directorio):
-    partes = Path(ruta_completa).parts
-    if nombre_directorio in partes:
-        indice = partes.index(nombre_directorio)
-        ruta_recortada = Path(*partes[:indice + 1])
-        return str(ruta_recortada) + '/'
-    else:
-        return ''
-ruta_librerias=os.path.dirname(__file__)
-ruta_proyecto=extraer_hasta_directorio(ruta_librerias, 'procesamiento')
-ruta_librerias = os.path.abspath(os.path.join(ruta_proyecto, 'src','librerias'))
+    partes = Path(ruta_completa).resolve().parts
+    objetivo = str(nombre_directorio).lower()
+    for indice, parte in enumerate(partes):
+        if parte.lower() == objetivo:
+            ruta_recortada = Path(*partes[:indice + 1])
+            return str(ruta_recortada)
+    return ''
+
+
+ruta_librerias = os.path.dirname(os.path.abspath(__file__))
+ruta_proyecto = extraer_hasta_directorio(ruta_librerias, 'procesamiento')
+if not ruta_proyecto:
+    # Respaldo independiente del nombre de la carpeta en otras PCs (src/librerias -> raíz)
+    ruta_proyecto = str(Path(ruta_librerias).resolve().parent.parent)
+ruta_librerias = os.path.abspath(os.path.join(ruta_proyecto, 'src', 'librerias'))
 
 # Insertar la ruta al inicio del sys.path
 if ruta_librerias not in sys.path:
@@ -32,11 +37,55 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 
 import warnings
-from shapely.errors import ShapelyDeprecationWarning
-
-warnings.filterwarnings("ignore", category=ShapelyDeprecationWarning)
+try:
+    from shapely.errors import ShapelyDeprecationWarning
+    warnings.filterwarnings("ignore", category=ShapelyDeprecationWarning)
+except Exception:
+    pass
 
 _CACHE_CAPAS_GIS = {}
+
+
+def _resolver_ruta_gis(nombre_archivo: str) -> str:
+    """
+    Resuelve la ruta absoluta a un shapefile en `datos/GIS/`, buscando primero
+    en `<ruta_proyecto>/datos/GIS/` y como respaldo en `<padre>/datos/GIS/`
+    (insensible a mayúsculas/minúsculas) para máxima portabilidad entre PCs.
+    """
+    candidatos_dir = [
+        os.path.join(ruta_proyecto, 'datos', 'GIS'),
+        os.path.join(os.path.dirname(os.path.abspath(ruta_proyecto)), 'datos', 'GIS'),
+    ]
+    objetivo_lower = nombre_archivo.lower()
+    for carpeta in candidatos_dir:
+        ruta_directa = os.path.join(carpeta, nombre_archivo)
+        if os.path.isfile(ruta_directa):
+            return ruta_directa
+        if os.path.isdir(carpeta):
+            try:
+                for nom in os.listdir(carpeta):
+                    if nom.lower() == objetivo_lower:
+                        return os.path.join(carpeta, nom)
+            except Exception:
+                pass
+    return os.path.join(ruta_proyecto, 'datos', 'GIS', nombre_archivo)
+
+
+def _leer_shapefile_ecuador():
+    """Lee el shapefile base de Ecuador usando rutas resueltas y respaldos locales."""
+    for candidato in ('ecuador.shp', 'EcuadorPoly__Poly.shp', 'ECU provincias.shp'):
+        ruta = _resolver_ruta_gis(candidato)
+        if os.path.isfile(ruta):
+            gdf = gpd.read_file(ruta)
+            if gdf is not None and gdf.crs is not None and str(gdf.crs) != "EPSG:4326":
+                try:
+                    gdf = gdf.to_crs("EPSG:4326")
+                except Exception:
+                    pass
+            return gdf
+    raise FileNotFoundError(
+        f"No se encontró ecuador.shp en {os.path.join(ruta_proyecto, 'datos', 'GIS')}"
+    )
 
 
 def _obtener_capas_base_gis():
@@ -45,10 +94,12 @@ def _obtener_capas_base_gis():
     para que el redibujado interactivo en interfaces PyQt5 sea instantáneo.
     """
     if "ecuador" not in _CACHE_CAPAS_GIS:
-        ruta_ec = os.path.join(ruta_proyecto, 'datos', 'GIS', 'ecuador.shp')
-        _CACHE_CAPAS_GIS["ecuador"] = gpd.read_file(ruta_ec) if os.path.isfile(ruta_ec) else None
+        try:
+            _CACHE_CAPAS_GIS["ecuador"] = _leer_shapefile_ecuador()
+        except Exception:
+            _CACHE_CAPAS_GIS["ecuador"] = None
     if "provincias" not in _CACHE_CAPAS_GIS:
-        ruta_prov = os.path.join(ruta_proyecto, 'datos', 'GIS', 'ECU provincias.shp')
+        ruta_prov = _resolver_ruta_gis('ECU provincias.shp')
         try:
             g_prov = gpd.read_file(ruta_prov) if os.path.isfile(ruta_prov) else None
             if g_prov is not None and g_prov.crs is not None and str(g_prov.crs) != "EPSG:4326":
@@ -525,8 +576,7 @@ def catalogo_gis(catalogo):
         None
     """
 
-    file_path=os.path.join(ruta_proyecto,'datos','GIS','ecuador.shp')
-    mapa_ec = gpd.read_file(file_path)
+    mapa_ec = _leer_shapefile_ecuador()
     fig, ax = plt.subplots(1, 1, figsize=(8, 8))
     mapa_ec.plot(ax=ax, color='lightgrey')  # Cargar el mapa de Ecuador como fondo
     ax.axis([-81.5, -75, -5, 1.5])
@@ -599,8 +649,7 @@ def catalogo_gis_(catalogo,indice):
         profundidad=catalogo[1][9]
         magnitud=catalogo[1][15]
         epicentro=catalogo[1][19]        
-    file_path=os.path.join(ruta_proyecto,'datos','GIS','ecuador.shp')
-    mapa_ec = gpd.read_file(file_path)
+    mapa_ec = _leer_shapefile_ecuador()
     # Control del tamaño de la figura del mapa
     fig, ax = plt.subplots(1, 1, figsize=(8, 8))
     # Control del encuadre (área geográfica) del mapa
@@ -672,8 +721,7 @@ def _obtener_capas_gis_cacheadas(archivo_estaciones):
     """Carga y cachea en memoria el shapefile de Ecuador y los buffers de cobertura (50/150 km)."""
     global _CACHE_GIS_ECUADOR
     if _CACHE_GIS_ECUADOR is None:
-        file_path = os.path.join(ruta_proyecto, 'datos', 'GIS', 'ecuador.shp')
-        _CACHE_GIS_ECUADOR = gpd.read_file(file_path)
+        _CACHE_GIS_ECUADOR = _leer_shapefile_ecuador()
 
     try:
         mtime = os.path.getmtime(archivo_estaciones)
@@ -890,8 +938,7 @@ def graficar_catalogo_gis(catalogo):
   """
 
   # Carga del shapefile de Ecuador
-  file_path=os.path.join(ruta_proyecto,'datos','GIS','ecuador.shp')
-  mapa_ec = gpd.read_file(file_path)
+  mapa_ec = _leer_shapefile_ecuador()
 
   # Control del tamaño de la figura del mapa
   fig, ax = plt.subplots(1, 1, figsize=(8, 8))

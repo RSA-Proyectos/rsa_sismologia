@@ -204,6 +204,17 @@ class Inicio_proceso(QMainWindow):
         else:
             self.periodo = ""
 
+        # Persistir memoria local del PC para la siguiente apertura
+        try:
+            guardar_config_local_pc({
+                "directorio_trabajo": self.directorio_trabajo,
+                "responsable_habitual": self.responsable,
+                "ultimo_dia_procesado": self.date.toString("yyyy-MM-dd"),
+                "ultimo_periodo_procesado": self.periodo,
+            })
+        except Exception:
+            pass
+
         self.fue_inicializado = True
         self.inicializado.emit(self.archivo, self.directorio_trabajo, self.responsable, self.periodo)
         self.close()
@@ -214,6 +225,10 @@ class Inicio_proceso(QMainWindow):
             if not folderpath.endswith('/') and not folderpath.endswith('\\'):
                 folderpath = folderpath + '/'
             self.directorio_trabajo = folderpath
+            try:
+                guardar_config_local_pc({"directorio_trabajo": self.directorio_trabajo})
+            except Exception:
+                pass
             self.showDate(self.dia.selectedDate())
 
     def limpiar_estado(self):

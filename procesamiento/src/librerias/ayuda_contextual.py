@@ -372,6 +372,12 @@ def _construir_ayuda_nivel_menu(ventana_principal) -> dict:
                     Módulo especializado para aislar y reportar <b>enjambres sísmicos</b> o secuencias de <b>sismo principal y réplicas</b> en un <b>período en días</b> y dentro de un <b>lugar geométrico</b> (<b>Círculo</b> por centro y radio en km, <b>Rectángulo</b> o <b>Polígono libre</b> dibujado sobre el mapa GIS interactivo), generando informes PDF en ReportLab.
                 </td>
             </tr>
+            <tr>
+                <td><b>Análisis dinámico estructural (SHM / Presas)</b></td>
+                <td>
+                    Módulo multi-estación (<b>2 a 15+ acelerómetros</b>) conectado directamente a la base de datos activa RSA (<code>DIA/</code>) y <code>estaciones.csv</code> por <b>rango de fechas</b>. Permite definir uno o varios <b>Grupos / Sistemas independientes</b> (ej. <b>ETNA</b> <code>CHAB→CHAC</code> y <b>RSA_20BIT</b> <code>CHA2→CHA1</code>, o edificios con 15 sensores) para calcular <b>H(f)</b>, coherencia <b>γ²(f)</b>, frecuencias modales (<b>f₁–f₄</b>), amplificación dinámica, amortiguamiento <b>ζ₁</b>, cruce con nivel de embalse (<code>UTC-5</code>/<code>UTC</code>) y exportación de insumos para <b>SAP2000</b>.
+                </td>
+            </tr>
         </table>
         """
         pestanas_habilitadas.append(('Pestaña: Informes', html_informes))
@@ -1443,6 +1449,91 @@ def _ayuda_subprograma_reporte_enjambre(widget) -> dict:
     }
 
 
+def _ayuda_subprograma_informe_estructural(widget) -> dict:
+    """
+    Nivel 2/3: Subprograma 'Informe_estructural' (informe_estructural.py).
+    Ayuda contextual sensible al estado para el Análisis Dinámico Estructural Multi-Estación (SHM / SAP2000).
+    """
+    salida_txt = widget.txt_carpeta_salida.text().strip() if hasattr(widget, 'txt_carpeta_salida') else ''
+    tiene_resultados = bool(getattr(widget, '_ultima_salida', ''))
+
+    if tiene_resultados:
+        indice_activo = 2
+        subtitulo = "Estado actual: Análisis completado — revise la bitácora, las figuras comparativas (Fig 01–03) y los insumos SAP2000 por grupo."
+    elif salida_txt:
+        indice_activo = 1
+        subtitulo = "Estado actual: Período y salida listos — configure sus grupos/estaciones (2 a 15+ acelerómetros) y ejecute el análisis."
+    else:
+        indice_activo = 0
+        subtitulo = "Estado actual: Ajuste el rango de fechas sobre la BD activa y seleccione una carpeta de salida."
+
+    html_tab_1 = """
+    <h2>1. Período sobre la BD Activa RSA y Niveles de Embalse</h2>
+    <div class="caja-flujo">
+        Este módulo lee directamente las señales <code>.mseed</code> desde la <b>base de datos activa</b> heredada de la
+        sesión (<code>DIA/AAAA/AAAA_MM/AAAA_MM_DD/eventos/</code>) en modo <b>estrictamente solo lectura</b>, y toma
+        los factores de escala (<code>FACTOR_MUL</code>), altitudes y tasas de muestreo desde <code>estaciones.csv</code>.
+    </div>
+
+    <h3>Campos de Entrada y Salida:</h3>
+    <ul>
+        <li><b>BD activa y Período:</b> Escanea automáticamente todos los días dentro del rango <code>Desde</code> – <code>Hasta</code> (UTC).</li>
+        <li><b>Carpeta salida:</b> Directorio externo donde se crean una subcarpeta por cada <b>Grupo</b> analizado más las figuras comparativas globales e informe Markdown/JSON.</li>
+        <li><b>Nivel de embalse (Opcional) y Referencia Horaria:</b> Archivo CSV o Excel con columnas de <i>Fecha</i> (y opcionalmente <i>Hora</i>) y <i>Cota (m s.n.m.)</i>. Como los eventos sísmicos están en <b>UTC</b>, seleccione en <b><code>Ref. horaria</code></b> si el archivo de cotas viene en <b>Hora Local Ecuador (UTC-5)</b> (valor por defecto), <b>UTC+0</b> o un <b>desfase manual</b>; el sistema ajusta automáticamente la hora y el cambio de día antes de cruzar los niveles.</li>
+    </ul>
+    """
+
+    html_tab_2 = """
+    <h2>2. Estructura / Grupo y Estaciones a Analizar</h2>
+    <div class="caja-flujo">
+        Seleccione arriba una <b>Estructura / Campamento</b> guardada (ej. <code>Presa Chanlud</code>,
+        <code>Presa Labrado</code>, <code>Presa Daniel Palacios</code>, <code>Presa Mazar</code>,
+        <code>Edificio EEE</code>) para cargar automáticamente sus estaciones y su azimut. También puede crear
+        nuevos perfiles (por ejemplo, estaciones distribuidas en el campamento de Labrado) escribiendo el nombre
+        y pulsando <b>Guardar</b>: quedarán almacenados en <code>procesamiento/datos/estructuras_analisis.json</code>
+        para cargarse automáticamente en futuras sesiones.
+    </div>
+
+    <h3>Columnas de la Tabla de Estaciones:</h3>
+    <ul>
+        <li><b>Columna <code>✓</code>:</b> Activa o desactiva la estación sin eliminarla de la estructura.</li>
+        <li><b>Columna <code>Estación</code>:</b> Desplegable con <code>CÓDIGO — Nombre</code> desde <code>estaciones.csv</code> (acelerógrafos primero, luego estaciones sísmicas).</li>
+        <li><b>Columna <code>Rol</code>:</b> Designe <b>1 estación <code>BASE</code></b> (referencia: pie de presa, sótano o estación de referencia del campamento) y <b>1 hasta N estaciones <code>RESPUESTA</code></b>.</li>
+        <li><b>Columna <code>Cota (m)</code>:</b> Altitud o altura relativa del sensor (se autorrellena desde <code>estaciones.csv</code>).</li>
+        <li><b>Columna <code>Sistema</code>:</b> Déjela en <code>Principal</code> si todas las estaciones se comparan contra la misma <code>BASE</code>. Cámbiela solo si en la misma estructura conviven dos sistemas instrumentales independientes (por ejemplo, <code>ETNA</code> y <code>RSA_20BIT</code> en Chanlud).</li>
+        <li><b>Botones <code>+ Estación</code> / <code>- Quitar</code> / <code>Importar JSON</code> / <code>Exportar JSON</code>:</b> Permiten añadir/quitar sensores o compartir configuraciones en archivos JSON externos.</li>
+    </ul>
+    """
+
+    html_tab_3 = """
+    <h2>3. Parámetros Dinámicos, Salidas e Insumos para SAP2000</h2>
+    <h3>Parámetros Físicos:</h3>
+    <ul>
+        <li><b>Azimut (°):</b> Rotación horizontal hacia el eje Radial estructural (<code>0°</code> si ya viene alineado).</li>
+        <li><b>Filtro pasa-banda (f_min – f_max):</b> Butterworth orden 4 sin desfase (<code>zerophase=True</code>) tras corrección de línea base y taper (5%).</li>
+        <li><b>SNR mín / γ² mín:</b> Control de calidad en 2–15 Hz y umbral de coherencia espectral para la mediana de <b>H(f)</b>.</li>
+        <li><b>Top N SAP:</b> Cantidad de mejores eventos exportados por grupo hacia <code>sap2000_insumos/</code>.</li>
+    </ul>
+
+    <h3>Resultados Generados:</h3>
+    <ul>
+        <li><b>Por cada Grupo (<code>&lt;salida&gt;/&lt;GRUPO&gt;/</code>):</b> <code>mseed_combinado/</code> (canales <code>HNR/HNT/HNZ</code> en m/s²), <code>01_catalogo_calidad.csv</code>, <code>02_frecuencias_modales.csv</code>, <code>03_amplificacion_base_respuesta.csv</code>, <code>04_evolucion_f1_embalse.csv</code> y <code>sap2000_insumos/&lt;evento&gt;/</code> (<code>BASE_*.txt</code>, <code>RESP_*.txt</code> y <code>espectros_respuesta_5pct.csv</code> al 5%).</li>
+        <li><b>Globales (<code>&lt;salida&gt;/</code>):</b> <code>fig01_comparativa_H_f_grupos.png</code>, <code>fig02_amplificacion_global.png</code>, <code>fig03_evolucion_f1_embalse.png</code>, <code>INFORME_ANALISIS_ESTRUCTURAL.md</code> y <code>resumen_analisis_estructural.json</code>.</li>
+    </ul>
+    """
+
+    return {
+        'ruta_ubicacion': 'Informes  ▸  Análisis Dinámico Estructural (SHM / Presas y Edificios)',
+        'subtitulo_estado': subtitulo,
+        'indice_activo': indice_activo,
+        'pestanas': [
+            ('1. BD Activa y Embalse', html_tab_1),
+            ('2. Grupos y N Estaciones', html_tab_2),
+            ('3. Parámetros y SAP2000', html_tab_3),
+        ]
+    }
+
+
 def _ayuda_subprograma_calibrar_md(widget) -> dict:
     """Ayuda contextual para el subprograma Calibrar_magnitud_md."""
     indice_activo = widget.tabs.currentIndex() if hasattr(widget, 'tabs') else 0
@@ -1919,6 +2010,8 @@ def construir_contexto_vivo(ventana_principal) -> dict:
         return _ayuda_subprograma_reporte_periodo(widget_activo)
     if nombre_clase == 'Reporte_enjambre':
         return _ayuda_subprograma_reporte_enjambre(widget_activo)
+    if nombre_clase == 'Informe_estructural':
+        return _ayuda_subprograma_informe_estructural(widget_activo)
     if nombre_clase == 'Calibrar_magnitud_md':
         return _ayuda_subprograma_calibrar_md(widget_activo)
 
